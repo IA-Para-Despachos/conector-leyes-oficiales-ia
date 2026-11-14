@@ -14,6 +14,13 @@
 - **Instalación con un solo texto** (`INSTALAR.md`), para Windows y Mac, sin ejecutables, con el aviso de privacidad.
 - **Skill `fuentes-ayuda`:** diez ejemplos copiables por áreas. Nueva `FAQ.md`.
 - `estado` y `diagnostico` indican la versión y quién hace el conector.
+- **`calcular_plazo`:** fecha de vencimiento de un plazo administrativo (también tributario), procesal, laboral o civil,
+  con la norma de cómputo citada y los festivos nacionales y autonómicos leídos de la resolución anual del BOE; los
+  locales se pueden añadir.
+- **Redacción a una fecha:** `articulo_vigente(fecha=...)` da la redacción que regía ese día y `comparar_redacciones`,
+  qué frases cambiaron entre dos fechas y qué norma dio cada redacción.
+- `verificar_escrito` comprueba que lo entrecomillado junto a la cita de un artículo está literal en él.
+- `leer_boe(buscar_en=...)`: solo los párrafos que importan de un documento del BOE.
 
 ## 0.2.1
 - Normas autonómicas: `buscar_ley` y `articulo_vigente` encuentran las consolidadas en el BOE por número y comunidad.

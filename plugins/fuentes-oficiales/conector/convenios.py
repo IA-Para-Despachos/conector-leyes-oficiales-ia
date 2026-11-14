@@ -746,7 +746,11 @@ def _tramites(s: Sesion, codigo: str) -> list[dict]:
     pagina = _consulta(s, [("codigoConvenio", codigo)])
     filas = _filas(pagina)
     for n in range(2, min(4, (_total(pagina) + 14) // 15 + 1)):  # hasta 45 trámites: de sobra para el estado actual
-        filas += _filas(_consulta(s, [("codigoConvenio", codigo)], n))
+        # La sesión ya tiene la búsqueda: solo se pide la página (antes se repetía la búsqueda entera, ~2-6 s más).
+        siguiente = s.texto(_CONSULTA, {"pagina": n}, timeout=40)
+        if "Consulta de Tr" not in siguiente:
+            raise FuenteError("REGCON ha cambiado o no respondió como se esperaba; avisa para revisarlo.")
+        filas += _filas(siguiente)
     if not filas:
         raise FuenteError(f"REGCON no tiene el convenio {codigo}.", 404)
     s.regcon = codigo  # la sesión ya tiene esta búsqueda: sus fichas se pueden abrir
@@ -988,6 +992,14 @@ def leer_convenio(codigo: str = "", articulo: str = "", buscar_en: str = "", pub
             r["aviso_posteriores"] = ("Después de este texto hay trámites que pueden cambiarlo (tablas salariales, "
                                       "modificaciones): sus fechas, en vigencia_convenio; se leen con "
                                       "leer_convenio(codigo, tramite='dd/mm/aaaa').")
+            # Una modificación del articulado cambia lo que dice el texto: no basta con mencionarla (examen L05, 12-nov).
+            modifica = [f for f in filas[:filas.index(texto_nuevo)]
+                        if re.search(r"modific|acuerdo|correcci|errores", _sin_acentos(f["tramite"]).lower())][:3]
+            if modifica:
+                r["atencion_modificaciones"] = (
+                    "Hay MODIFICACIONES posteriores a este texto: " + "; ".join(f"{f['tramite']} ({f['fecha']})" for f in modifica)
+                    + ". Léelas ANTES de dar por vigente un artículo: leer_convenio(codigo, tramite='"
+                    + modifica[0]["fecha"] + "', buscar_en='...'). El artículo de este texto puede estar cambiado.")
         url = ficha["publicacion"]
         if not url:
             return {**r, "publicacion": ficha["publicacion_no_legible"],

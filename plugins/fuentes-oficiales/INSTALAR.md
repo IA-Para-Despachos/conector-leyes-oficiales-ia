@@ -59,7 +59,7 @@ informativo y lo revisa siempre una persona. Después sigue.
    aquí el trabajo hasta entonces.
 
 5. **Comprobar que carga.** Mira si tienes las herramientas `estado`, `diagnostico`, `articulo_vigente` y
-   `verificar_escrito` del conector «fuentes-oficiales» y estas skills: `ordenanzas-municipales`, `fuentes-ayuda`, `jurium-recursos`. Si no están, dime que hay que cerrar Claude Code
+   `verificar_escrito` del conector «fuentes-oficiales» y estas skills: `ordenanzas-municipales`, `revision-contrato`, `perfil-estilo`, `fuentes-ayuda`, `jurium-recursos`. Si no están, dime que hay que cerrar Claude Code
    del todo y abrirlo, y que, si sigue igual, lea FAQ.md (en la carpeta del plugin). No instales nada.
 
 6. **Diagnóstico.** Avísame de que tarda unos 30 segundos y llama a `diagnostico`. Cuéntame en lenguaje llano qué va bien,

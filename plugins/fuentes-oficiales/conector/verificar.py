@@ -12,7 +12,7 @@ import boe
 import normas_ue
 import perfil
 import relaciones
-from red import FuenteError
+from red import FuenteError, corto
 
 BASICO = perfil.LIGHT  # versión light: solo leyes del BOE y de la UE ("existe y está vigente"); sin doctrina ni alertas del TC
 if not BASICO:
@@ -328,17 +328,35 @@ def verificar_escrito(texto: str) -> dict:
                                        f"{_MAX_CITAS} primeras citas de artículos y disposiciones"})
                 continue
             comprobadas += 1
-            pendientes.append((ley, numero, frase, tramo, disposicion, clave))
+            # Lo entrecomillado se atribuye a esta cita si va en su tramo, o en su frase si en ella no hay otra cita.
+            comillas = _entrecomillados(tramo) or (_entrecomillados(frase) if bisect.bisect_left(inicios, b)
+                                                    - bisect.bisect_left(inicios, a) == 1 else [])
+            pendientes.append((ley, numero, frase, tramo, disposicion, clave, comillas[:3]))
     citas += [(_comprobar_ue if ley[0].startswith("UE:") else _comprobar_articulo)(
-        ley, numero, frase, tramo, disposicion, cifras_de_clave[clave])
-        for ley, numero, frase, tramo, disposicion, clave in pendientes]
+        ley, numero, frase, tramo, disposicion, cifras_de_clave[clave], comillas)
+        for ley, numero, frase, tramo, disposicion, clave, comillas in pendientes]
     for patron, leer in _OTRAS:
         refs = list(dict.fromkeys(m.group(m.lastindex or 0) for m in re.finditer(patron, texto)))
         if BASICO:  # se dice que no se comprueba, nunca se calla
             no_comprobadas += [{"cita": ref, "motivo": "doctrina o jurisprudencia: esta versión solo comprueba leyes del BOE "
                                 "y de la UE; léela en su fuente oficial"} for ref in refs[:_MAX_OTRAS]]
             continue
-        citas += [_otra(ref, leer) for ref in refs[:_MAX_OTRAS]]
+        for ref in refs[:_MAX_OTRAS]:
+            r = _otra(ref, leer)
+            fuente_txt = r.pop("_texto", None)
+            comillas = list(dict.fromkeys(  # de cada frase donde se cita (las cinco primeras veces)
+                c for m in list(re.finditer(re.escape(ref), texto))[:5]
+                for c in _entrecomillados(texto[slice(*_frase(texto, m.start(), m.end()))]))) if fuente_txt else []
+            if comillas:  # lo entrecomillado en la frase de la cita, contra el texto de la doctrina
+                literales = _literales(comillas[:3], fuente_txt)
+                r["entrecomillados"] = [{"texto": corto(c, 200), "literal": ok} for c, ok in literales]
+                malos = [c for c, ok in literales if not ok]
+                if malos:
+                    r["resultado"] = "a revisar"
+                    r["problemas"] = r.get("problemas", []) + [
+                        f"El entrecomillado «{corto(c, 120)}» no aparece literal en el texto de {ref}: compruébalo."
+                        for c in malos]
+            citas.append(r)
         no_comprobadas += [{"cita": ref, "motivo": f"solo se comprueban {_MAX_OTRAS} de cada tipo"} for ref in refs[_MAX_OTRAS:]]
     # Jurisprudencia ordinaria por ECLI, ROJ ('STS 1234/2023', 'SAN', 'STSJ', 'SAP', 'ATS') o por tribunal y fecha
     # ('sentencia del Tribunal Supremo de 5 de mayo de 2021'): se dice que no se comprueba, nunca se calla.
@@ -383,7 +401,7 @@ _SIGLAS_CAMBIADAS = {"lmv", "lopd", "lc"}
 
 
 def _comprobar_articulo(ley: tuple[str, str], numero: str, frase: str, tramo: str, disposicion: bool,
-                        cifras: list[tuple[str, str]]) -> dict:
+                        cifras: list[tuple[str, str]], comillas: list[str] = ()) -> dict:
     ref, como = ley
     r = {"cita": numero if disposicion else f"art. {numero} {como}", **({"ley_citada": como} if disposicion else {}),
          "frase": frase[:300]}
@@ -434,24 +452,68 @@ def _comprobar_articulo(ley: tuple[str, str], numero: str, frase: str, tramo: st
         problemas.append((1, f"La sigla {como} se ha tomado como la ley vigente ({a['id']}); si el escrito se refiere a "
                              "la anterior que se citaba igual, cítala por su número y año."))
     problemas += _cifras_ausentes(cifras, a["texto"])
+    literales = _literales(comillas, a["texto"])
+    problemas += [(1, f"El entrecomillado «{corto(c, 120)}» no aparece literal en el texto vigente del artículo (puede ser "
+                      "de otra redacción, de otro artículo o una paráfrasis): compruébalo.") for c, ok in literales if not ok]
     if not BASICO:
         problemas += relaciones.avisos_tc(a["id"], a["titulo"], a["version_vigente_desde"])  # sentencias del TC sobre él
     resultado = ("existe y está vigente", "a revisar", "error")[max((n for n, _ in problemas), default=0)]
     return {**r, "resultado": resultado, "problemas": [t for _, t in problemas], "articulo": a["titulo"], "ley": a["id"],
             "vigente_desde": a["version_vigente_desde"], "redaccion_vigente_dada_por": a["norma_de_esta_version"],
+            **({"entrecomillados": [{"texto": corto(c, 200), "literal": ok} for c, ok in literales]} if literales else {}),
             "extracto": a["texto"][:500], "fuente": a["fuente"]}
 
 
+_COMILLAS = re.compile(r"[«“\"]([^«»“”\"\n]{25,800}?)[»”\"]")
+_ELISION = re.compile(r"\(\s*(?:\.\.\.|…)\s*\)|\[\s*(?:\.\.\.|…)\s*\]|\.\.\.|…")
+
+
+def _entrecomillados(texto: str) -> list[str]:
+    """Textos entre comillas de al menos 25 caracteres (lo que el escrito presenta como literal)."""
+    return [m.group(1).strip() for m in _COMILLAS.finditer(texto[:20_000])][:5]
+
+
+def _palabras(t: str) -> str:
+    return " " + " ".join(re.sub(r"[^a-z0-9ñ]+", " ", boe._sin_acentos(t).lower()).split()) + " "
+
+
+def _literales(comillas, texto_: str) -> list[tuple[str, bool]]:
+    """Cada entrecomillado y si está literal en el texto (sin mirar mayúsculas, tildes ni puntuación; con elisiones
+    '(...)', cada trozo de al menos tres palabras debe estar, en orden)."""
+    fuente, salida = _palabras(texto_[:300_000]), []
+    for c in comillas:
+        pos, ok = 0, True
+        for trozo in [x for x in (_palabras(p).strip() for p in _ELISION.split(c)) if len(x.split()) >= 3] or [_palabras(c).strip()]:
+            i = fuente.find(f" {trozo} ", pos)
+            if i < 0:
+                ok = False
+                break
+            pos = i + len(trozo)
+        salida.append((c, ok))
+    return salida
+
+
+_TILDE = {"dias": "días", "anos": "años"}
+
+
 def _cifras_ausentes(cifras: list[tuple[str, str]], texto_: str) -> list[tuple[int, str]]:
-    texto_art = _llano(texto_)
-    return [(1, f"El escrito dice «{c}» y el texto vigente del artículo no lo contiene: comprueba la cifra.")
-            for c, llana in dict.fromkeys(cifras)
-            if not re.search(rf"(?<![0-9]){re.escape(re.sub(r' (habiles|naturales)$', '', llana))}(?![0-9])",
-                             texto_art)]  # '8 meses' no vale por '18 meses'
+    texto_art, salida = _llano(texto_), []
+    for c, llana in dict.fromkeys(cifras):
+        busca = re.sub(r" (habiles|naturales)$", "", llana)
+        if re.search(rf"(?<![0-9]){re.escape(busca)}(?![0-9])", texto_art):  # '8 meses' no vale por '18 meses'
+            continue
+        unidad = busca.split()[-1] if " " in busca else ""
+        dice = list(dict.fromkeys(re.findall(rf"(?<![0-9])([0-9][0-9,]*) (?:de )?{re.escape(unidad)}\b", texto_art)))[:4] \
+            if unidad and not unidad.isdigit() else []
+        salida.append((1, f"El escrito dice «{c}» y el texto vigente del artículo no lo contiene" + (
+            f"; el artículo habla de {', '.join(d + ' ' + _TILDE.get(unidad, unidad) for d in dice)}: probable error de "
+            "cifra, salvo que sea un dato del caso."
+            if dice else ": comprueba la cifra.")))
+    return salida
 
 
 def _comprobar_ue(ley: tuple[str, str], numero: str, frase: str, tramo: str, disposicion: bool,
-                  cifras: list[tuple[str, str]]) -> dict:
+                  cifras: list[tuple[str, str]], comillas: list[str] = ()) -> dict:
     """Artículo de una norma de la UE: que exista en la versión consolidada que rige hoy, que la norma siga en vigor y
     que estén las cifras. La 'redacción dada por' no se comprueba en la UE."""
     celex, como = ley[0][3:], ley[1]
@@ -474,8 +536,12 @@ def _comprobar_ue(ley: tuple[str, str], numero: str, frase: str, tramo: str, dis
     # El DOUE escribe '2 000 000 EUR': como el escrito ('2.000.000 euros') para comparar.
     texto_ = re.sub(r"\bEUR\b", "euros", re.sub(r"(?<=[0-9]) (?=[0-9]{3}(?![0-9]))", "", a["texto"]))
     problemas += _cifras_ausentes(cifras, texto_)
+    literales = _literales(comillas, texto_)
+    problemas += [(1, f"El entrecomillado «{corto(c, 120)}» no aparece literal en la versión consolidada del artículo: "
+                      "compruébalo.") for c, ok in literales if not ok]
     resultado = ("existe y está vigente", "a revisar", "error")[max((n for n, _ in problemas), default=0)]
     return {**r, "resultado": resultado, "problemas": [t for _, t in problemas], "articulo": a["articulo"],
+            **({"entrecomillados": [{"texto": corto(c, 200), "literal": ok} for c, ok in literales]} if literales else {}),
             "ley": a["norma"], "version_consolidada": a["version"], "vigente_desde": a["version_de"],
             "extracto": a["texto"][:500], "fuente": a["fuente"]}
 
@@ -525,9 +591,16 @@ def _stc(cita: str) -> dict:
 
 
 # Otras citas que se comprueban: patrón (el último grupo, si lo hay, es la referencia) -> cómo se lee.
-_OTRAS = ((r"\bV[0-9]{4}-[0-9]{2}\b", lambda n: _encontrada(hacienda.leer_consulta_dgt(n, 500), "fecha", "cuestion", "fuente")),
-          (r"\bconsulta(?:s)?(?: general(?:es)?)?(?: de la DGT)?(?: n\.?º)? ([0-9]{4}-[0-9]{2})\b",
-           lambda n: _encontrada(hacienda.leer_consulta_dgt(n, 500), "fecha", "cuestion", "fuente")),
-          (r"\b[0-9]{2}/[0-9]{5}/[0-9]{4}\b", lambda rg: _encontrada(hacienda.leer_criterio_teac(rg, 500), "fecha", "asunto", "fuente")),
+def _con_texto(d: dict, campos: tuple, textos: tuple) -> dict:
+    """Como _encontrada, y en '_texto' el texto de la doctrina para comprobar lo entrecomillado (no sale en la respuesta)."""
+    return {**_encontrada(d, *campos), "_texto": "\n".join(str(d.get(k) or "") for k in textos)}
+
+
+_DGT = lambda n: _con_texto(hacienda.leer_consulta_dgt(n, 100_000), ("fecha", "cuestion", "fuente"),  # noqa: E731
+                            ("contestacion", "hechos", "cuestion"))
+_OTRAS = ((r"\bV[0-9]{4}-[0-9]{2}\b", _DGT),
+          (r"\bconsulta(?:s)?(?: general(?:es)?)?(?: de la DGT)?(?: n\.?º)? ([0-9]{4}-[0-9]{2})\b", _DGT),
+          (r"\b[0-9]{2}/[0-9]{5}/[0-9]{4}\b", lambda rg: _con_texto(hacienda.leer_criterio_teac(rg, 100_000),
+                                                                    ("fecha", "asunto", "fuente"), ("criterio", "resolucion"))),
           (r"\b[SA]TC\s+[0-9]{1,4}/[0-9]{4}\b|\bECLI:ES:TC:[0-9]{4}:[0-9]{1,5}A?\b", _stc),
           (r"\b(?:asuntos? )?[CT][-\u2011\u2013][0-9]{1,4}/[0-9]{2}\b|\bECLI:EU:[CT]:[0-9]{4}:[0-9]{1,6}\b", lambda c: _tjue(c)))

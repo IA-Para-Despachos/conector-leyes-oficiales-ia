@@ -20,6 +20,7 @@ _SITE = next((i for i, p in enumerate(sys.path) if "site-packages" in p), len(sy
 sys.path.insert(_SITE, str(Path(__file__).parent))
 
 import boe  # noqa: E402
+import calculos  # noqa: E402
 import convenios  # noqa: E402
 import diagnostico as _diagnostico  # noqa: E402
 import estado as _estado  # noqa: E402
@@ -31,6 +32,8 @@ import verificar  # noqa: E402
 if not perfil.PAQUETE:  # activación y actualización firmada: trabajo aparcado, no va en ningún paquete
     import aparcadas  # noqa: E402
 if not perfil.LIGHT:  # la doctrina, la jurisprudencia y lo que rodea al despacho: solo el premium
+    import aeat  # noqa: E402
+    import organismos  # noqa: E402
     import biblioteca  # noqa: E402
     import borme_indice  # noqa: E402
     import feedback  # noqa: E402
@@ -43,8 +46,8 @@ from red import VERSION, FuenteError, corto, plazo_herramienta, recortar, sin_dn
 from stdio_mcp import FastMCP  # noqa: E402
 
 INSTRUCCIONES = """Conector de Jurium a FUENTES OFICIALES españolas y de la UE, solo lectura y directo a la fuente: BOE,
-BORME, DGT, TEAC/TEAR, Tribunal Constitucional, Fiscalía, anuncios del BOE, Catastro, VIES, BDNS, convenios colectivos
-(REGCON y su boletín), normas de la UE y TJUE.
+BORME, DGT, TEAC/TEAR, TC, Fiscalía, DGSJFP, AEPD, ICAC, Inspección de Trabajo, AEAT (calendario), Catastro, VIES, BDNS,
+convenios colectivos (REGCON y su boletín), normas de la UE y TJUE.
 
 REGLAS:
 1. Úsalas SIEMPRE que la respuesta dependa de una norma, doctrina, dato registral o catastral, ayuda o convenio. No
@@ -62,12 +65,14 @@ REGLAS:
 CÓMO ELEGIR:
 - Algo falla o trabajo largo: estado. Instalación dudosa o una fuente que "ha dejado de ir": diagnostico.
 - Artículo vigente: articulo_vigente (ley por sigla, nombre o número, una llamada; autonómicas consolidadas en el
-  BOE también: 'DLeg 1/2010 de Madrid'). Revisar citas de un borrador:
-  verificar_escrito. Norma por palabras o número: buscar_ley; estructura: indice_ley; qué la modificó, derogó o anuló
-  el TC (también por artículo): relaciones_norma. Documento BOE/BORME por id: leer_boe.
+  BOE también: 'DLeg 1/2010 de Madrid'; fecha= para la redacción de otro día; cambios: comparar_redacciones).
+  Revisar citas de un borrador: verificar_escrito. Norma por palabras o número: buscar_ley; estructura: indice_ley;
+  qué la modificó, derogó o anuló el TC: relaciones_norma. Documento BOE/BORME por id: leer_boe (buscar_en=).
+- Cálculos (NUNCA de cabeza): calculadoras (catálogo: plazos, intereses, plazos de pago, recargos, prorrata, despido,
+  embargo, costas) -> calcular(calculadora, datos). Plazos de presentación de la AEAT: calendario_fiscal.
 - BOE de un día: sumario_boe; de un periodo (31 días): novedades_boe. Empresa en anuncios y tablones del BOE:
-  buscar_anuncios_boe (NIF o nombre de sociedad).
-- Sociedades: ficha_empresa (índice local); actos de un día y provincia: borme_actos; índice del día: sumario_borme.
+  buscar_anuncios_boe (NIF o nombre de sociedad). Registros y notarías: buscar_dgsjfp.
+- Sociedades: ficha_empresa (índice local; cargos=True, cargos vigentes); actos de un día y provincia: borme_actos.
 - DGT: buscar_consultas_dgt -> leer_consulta_dgt. TEAC: buscar_doctrina_teac -> leer_criterio_teac. TC: buscar_tc ->
   leer_tc. Fiscalía: buscar_doctrina_fiscalia -> leer_doctrina_fiscalia (mira 'vigencia'). En las lecturas,
   buscar_en= da solo los párrafos que importan.
@@ -81,8 +86,9 @@ CÓMO ELEGIR:
   y vigencia: sentencia_propia); lo nuevo, en el CENDOJ por el navegador (skill jurisprudencia-cendoj), y cada
   sentencia leída con leer_sentencia_guardada entra sola en la base. Ordenanzas: skill ordenanzas-municipales. Dilo
   así en vez de responder de memoria.
-- Si algo falla o no es lo esperado: skill feedback (apuntar_feedback, en local).
-- Informe o escrito con citas: skill escrito-con-fuentes (cada cita, leída y comprobada)."""
+- AEPD: buscar_resoluciones_aepd -> leer_resolucion_aepd. ICAC: buscar_consultas_icac -> leer_consulta_icac.
+  Inspección de Trabajo: criterios_inspeccion.
+- Si algo falla: skill feedback (apuntar_feedback). Escrito con citas: skill escrito-con-fuentes."""
 
 INSTRUCCIONES_LIGHT = """Conector de Jurium a FUENTES OFICIALES, versión abierta (light): solo lectura y directo a la fuente. Normas
 del BOE y de la UE, Catastro, VIES, subvenciones (BDNS) y BORME del día. Informativo: sin garantía y revisado siempre por
@@ -104,8 +110,9 @@ REGLAS:
 CÓMO ELEGIR:
 - Algo falla o trabajo largo: estado. Instalación dudosa o una fuente que "ha dejado de ir": diagnostico.
 - Artículo vigente: articulo_vigente (ley por sigla, nombre o número, una llamada; autonómicas consolidadas en el BOE
-  también: 'DLeg 1/2010 de Madrid'). Norma por palabras o número: buscar_ley; estructura: indice_ley; qué la modificó o
-  derogó (también por artículo): relaciones_norma. Documento BOE/BORME por id: leer_boe.
+  también: 'DLeg 1/2010 de Madrid'; fecha= para la redacción de otro día; cambios: comparar_redacciones). Norma por
+  palabras o número: buscar_ley; estructura: indice_ley; qué la modificó o derogó (también por artículo):
+  relaciones_norma. Documento BOE/BORME por id: leer_boe (buscar_en=). Plazos e intereses: calculadoras -> calcular.
 - Revisar las citas de un borrador: verificar_escrito, solo leyes del BOE y de la UE ("existe y está vigente"; no dice
   que la ley afirme lo que el escrito le atribuye). Doctrina y jurisprudencia no se comprueban: dilo.
 - BOE de un día: sumario_boe; de un periodo (31 días): novedades_boe. BORME de un día: sumario_borme y borme_actos.
@@ -220,7 +227,7 @@ def indice_ley(ley: str, desde: int = 0) -> dict:
 
 
 @mcp.tool()
-def articulo_vigente(ley: str, articulo: str, max_caracteres: int = 30000) -> dict:
+def articulo_vigente(ley: str, articulo: str, max_caracteres: int = 30000, fecha: str = "") -> dict:
     """Texto VIGENTE hoy de un artículo o disposición de una ley consolidada del BOE, en UNA llamada, con la fecha
     desde la que rige esa versión, la norma que la introdujo y las que lo han modificado. Avisa si hay versiones
     publicadas que aún no rigen, apartados con efectos futuros y si la ley o el precepto están derogados.
@@ -229,8 +236,88 @@ def articulo_vigente(ley: str, articulo: str, max_caracteres: int = 30000) -> di
     busca y se dice qué ley se ha tomado. articulo: '20', '20 bis', 'Disposición adicional 21ª', 'DT 15ª' o un id de bloque de indice_ley
     ('daprimera'). El BOE consolida por artículos: con '56.2' o '52 c)' devuelve el artículo 56 o 52 entero,
     avisando ('1.902', con tres cifras, es el artículo 1902 del Código Civil). En leyes antiguas numeradas en letra,
-    '17' encuentra 'Artículo diecisiete'."""
-    return boe.articulo(ley, articulo, max_caracteres)
+    '17' encuentra 'Artículo diecisiete'. fecha (AAAA-MM-DD): la redacción que regía ese día, para hechos pasados
+    (qué cambió entre dos fechas: comparar_redacciones)."""
+    return boe.articulo(ley, articulo, max_caracteres, fecha)
+
+
+@mcp.tool()
+def comparar_redacciones(ley: str, articulo: str, fecha_a: str, fecha_b: str = "hoy") -> dict:
+    """Redacción de un artículo de una ley consolidada del BOE en dos fechas (p. ej. la de los hechos y hoy), con la
+    norma que dio cada una, y qué frases cambiaron. ley y articulo como en articulo_vigente."""
+    return boe.comparar_redacciones(ley, articulo, fecha_a, fecha_b)
+
+
+@mcp.tool()
+def calculadoras(area: str = "") -> dict:
+    """Catálogo de calculadoras del despacho (plazos, intereses, plazos de pago, recargos, prorrata del IVA, despido,
+    embargo, costas...) con los datos que pide cada una. Úsala antes de calcular algo; luego, calcular. Cada calculadora
+    lee en el BOE la normativa vigente de la que sale ANTES de calcular. area: tributario, laboral, procesal, civil..."""
+    return calculos.calculadoras(area)
+
+
+@mcp.tool()
+def calcular(calculadora: str, datos: dict | None = None) -> dict:
+    """Ejecuta una calculadora del catálogo (calculadoras): calculadora='plazo', datos={'fecha': '2026-07-23',
+    'cantidad': 10, 'tipo': 'administrativo', 'comunidad': 'Madrid'}. Devuelve el resultado, el cálculo paso a paso y
+    'normativa_comprobada' (cada artículo leído hoy en el BOE, la fecha de su redacción y si ha cambiado). Si sale
+    'resultado' A REVISAR, dilo: no se pudo comprobar alguna regla. Nunca calcules plazos, intereses o recargos de cabeza."""
+    return calculos.calcular(calculadora, datos)
+
+
+@mcp.tool()
+def calendario_fiscal(desde: str = "hoy", hasta: str = "", modelos: str = "", tamano: str = "") -> dict:
+    """Plazos de presentación de la AEAT en un periodo (hasta 92 días; sin hasta, 30 días), del calendario del
+    contribuyente oficial: fecha límite, impuesto, periodo y modelos de cada línea, con su enlace. modelos: '303, 111,
+    130' para ver solo esos. tamano: pyme o gran_empresa (quita las líneas que no son de ese tamaño; las mensuales se
+    marcan con 'ojo'). Solo tributos estatales. Si la AEAT aún no ha publicado un mes, lo dice."""
+    return aeat.calendario_fiscal(desde, hasta, modelos, tamano)
+
+
+@mcp.tool()
+def buscar_resoluciones_aepd(texto: str = "", desde: str = "", hasta: str = "", pagina: int = 1) -> dict:
+    """Resoluciones de la Agencia Española de Protección de Datos (sanciones, apercibimientos, derechos, archivos) de su
+    buscador público: id, resumen, fecha de publicación y enlace al PDF. texto: palabras ('videovigilancia comunidad de
+    propietarios', 'cookies', 'whatsapp'); desde/hasta: fecha de firma. 20 por página."""
+    return organismos.buscar_resoluciones_aepd(texto, desde, hasta, pagina)
+
+
+@mcp.tool()
+def leer_resolucion_aepd(id_resolucion: str, buscar_en: str = "", max_caracteres: int = 20000, desde: int = 0) -> dict:
+    """Texto de una resolución de la AEPD por su id ('PS-00498-2025'), leído de su PDF oficial. buscar_en: solo los
+    párrafos donde aparece la materia (hasta 8). Cita: el id y el enlace de 'fuente'."""
+    return organismos.leer_resolucion_aepd(id_resolucion, buscar_en, max_caracteres, desde)
+
+
+@mcp.tool()
+def buscar_consultas_icac(texto: str, max_resultados: int = 15) -> dict:
+    """Consultas contables del ICAC publicadas en el BOICAC (catálogo oficial del ICAC), por palabras del título y el
+    resumen ('arrendamiento financiero', 'subvenciones', 'cuentas anuales consolidadas'); las más recientes primero."""
+    return organismos.buscar_consultas_icac(texto, max_resultados)
+
+
+@mcp.tool()
+def leer_consulta_icac(numero: str, buscar_en: str = "", max_caracteres: int = 20000, desde: int = 0) -> dict:
+    """Texto de una consulta del ICAC ('BOICAC 143/Consulta 4' o '143/4'), leído de su PDF oficial. buscar_en: solo los
+    párrafos donde aparece la materia. Cita el BOICAC y el número."""
+    return organismos.leer_consulta_icac(numero, buscar_en, max_caracteres, desde)
+
+
+@mcp.tool()
+def criterios_inspeccion(texto: str = "", numero: str = "", buscar_en: str = "", max_caracteres: int = 20000) -> dict:
+    """Criterios técnicos de la Inspección de Trabajo y Seguridad Social publicados por el Organismo Estatal (registro de
+    jornada, riesgos psicosociales, desplazamiento de trabajadores...): sin numero, la lista (filtrada por palabras del
+    título); con numero ('101/2019'), su ficha y su PDF (muchos son escaneados: entonces lo dice y da el enlace)."""
+    return organismos.criterios_inspeccion(texto, numero, buscar_en, max_caracteres)
+
+
+@mcp.tool()
+def buscar_dgsjfp(texto: str, desde: str = "", hasta: str = "", max_resultados: int = 20) -> dict:
+    """Resoluciones de la Dirección General de Seguridad Jurídica y Fe Pública (antes DGRN) publicadas en el BOE:
+    recursos contra calificaciones de registradores (propiedad, mercantil) y notarios. texto: palabras que deben estar
+    en el texto ('reserva de dominio', 'herencia yacente', 'depósito de cuentas'); desde/hasta: fechas de
+    publicación. Las más recientes primero. Para leerla: leer_boe(id, buscar_en='...')."""
+    return boe.buscar_dgsjfp(texto, desde or None, hasta or None, max_resultados)
 
 
 @mcp.tool()
@@ -243,6 +330,7 @@ def verificar_escrito(texto: str) -> dict:
     normas de la UE (última consolidada; sin "redacción dada por"). El CENDOJ no se comprueba aquí.
     En la duda, "no comprobada" (nunca "errónea"): ley sin identificar sin dudas, norma de la UE sin número, ley
     autonómica (no se compara con la estatal del mismo número).
+    Lo ENTRECOMILLADO junto a la cita de un artículo, consulta DGT o criterio TEAC se busca literal ("a revisar" si no).
     "existe y está vigente" = existe, vigente y con esas cifras; NO que diga lo que afirma el escrito (en DGT, TEAC,
     TC y TJUE, "existe"): léela antes de apoyarte en ella.
     Topes por llamada: 200.000 caracteres, 15 artículos (3 por cita), 6 de cada tipo de doctrina, 100 s y 80
@@ -251,11 +339,12 @@ def verificar_escrito(texto: str) -> dict:
 
 
 @mcp.tool()
-def leer_boe(identificador: str, max_caracteres: int = 15000, desde: int = 0) -> dict:
+def leer_boe(identificador: str, max_caracteres: int = 15000, desde: int = 0, buscar_en: str = "") -> dict:
     """Lee un documento del BOE (BOE-A-..., BOE-B-...) o del BORME (BORME-A/B/C-...) con sus metadatos, tal como se
     publicó. Como mucho 100.000 caracteres por llamada: un documento más largo se lee por partes con desde (el
-    aviso del final dice desde dónde seguir). Para el texto vigente de una ley, articulo_vigente."""
-    return boe.leer_boe(identificador, max_caracteres, desde)
+    aviso del final dice desde dónde seguir). buscar_en: una materia devuelve solo los párrafos donde aparece, con
+    su epígrafe (hasta 8, de 1.500 caracteres). Para el texto vigente de una ley, articulo_vigente."""
+    return boe.leer_boe(identificador, max_caracteres, desde, buscar_en)
 
 
 @mcp.tool()
@@ -430,13 +519,19 @@ def relaciones_norma(ley: str, articulo: str = "", tipo: str = "todas", max_resu
 
 
 @mcp.tool()
-def ficha_empresa(nombre: str, max_actos: int = 5) -> dict:
+def ficha_empresa(nombre: str, max_actos: int = 5, cargos: bool = False, desde: str = "", hasta: str = "",
+                  buscar_en_actos: str = "") -> dict:
     """Ficha de una sociedad por su nombre (sin la forma jurídica: 'Mercadona', 'Abanca Corporación Bancaria'): en qué
     días y registros provinciales ha tenido actos inscritos en el BORME (apariciones por año y las 20 más recientes) y el texto de los más
     recientes (max_actos, hasta 10: nombramientos, ceses, ampliaciones...). Usa un índice local del índice alfabético
     del BORME (datos/borme.sqlite, se actualiza aparte; 'indice' dice qué fechas cubre). Si el nombre está dentro de
-    varias sociedades, devuelve las candidatas. Sin CIF (el BORME no lo publica) y sin fe pública."""
-    return borme_indice.ficha_empresa(nombre, max_actos)
+    varias sociedades, devuelve las candidatas. Sin CIF (el BORME no lo publica) y sin fe pública.
+    cargos=True: administradores, consejeros, apoderados y auditores VIGENTES según los últimos 30 días con actos
+    (nombrados o reelegidos y sin cese posterior; 30-60 s), y si consta la extinción.
+    Un acto antiguo (cambio de domicilio, ampliación...): desde/hasta (AAAA-MM-DD; 'por_anno' dice qué años tienen
+    actos) y buscar_en_actos ('domicilio', 'capital', 'disolución'): lee hasta 30 días del periodo y da los actos con
+    esas palabras."""
+    return borme_indice.ficha_empresa(nombre, max_actos, cargos, desde, hasta, buscar_en_actos)
 
 
 @mcp.tool()
@@ -638,9 +733,19 @@ def leer_documento_oficial(url: str, buscar_en: str = "", max_caracteres: int = 
     return convenios.leer_documento_oficial(url, buscar_en, max_caracteres, desde)
 
 
+@mcp.tool(solo_lectura=False, red=False)
+def guardar_resultados_cendoj(resultados: list, busqueda: str = "") -> dict:
+    """Guarda en la BASE PROPIA las fichas de los resultados que el usuario acaba de ver en el buscador del CENDOJ (skill
+    jurisprudencia-cendoj): hasta 25 por llamada, cada una {roj, ecli, organo, fecha, resumen, ponente, recurso}, tal
+    como salen en la página. Así la próxima búsqueda de esa materia sale ya de la base. Son fichas sin texto: para
+    citar, la sentencia se lee entera (leer_sentencia_guardada) y su texto sustituye a la ficha. Solo lo visto en
+    pantalla, consulta a consulta: nunca recorrer páginas en bucle."""
+    return biblioteca.guardar_fichas(resultados, busqueda)
+
+
 @mcp.tool(red=False)
 def buscar_sentencias_propias(texto: str = "", norma: str = "", articulo: str = "", materia: str = "", organo: str = "",
-                              desde: str = "", hasta: str = "", max_resultados: int = 10) -> dict:
+                              desde: str = "", hasta: str = "", max_resultados: int = 10, vista: str = "lista") -> dict:
     """Busca en la BASE PROPIA del despacho: las sentencias del CENDOJ que ya habéis leído aquí (entran solas al
     leerlas con leer_sentencia_guardada). Úsala ANTES de ir al CENDOJ: lo que ya está no hay que buscarlo otra vez.
     texto: palabras de la materia, con sinónimos jurídicos (IVA = impuesto sobre el valor añadido; despido improcedente
@@ -648,9 +753,10 @@ def buscar_sentencias_propias(texto: str = "", norma: str = "", articulo: str = 
     nombre, número o id BOE: 'LGT', 'Ley 58/2003') y articulo ('108'): las que citan ese artículo. materia (fiscal,
     laboral, seguridad social, civil, mercantil, concursal, penal, administrativo, bancario y consumo, protección de
     datos), organo ('Supremo', 'TSJ de Madrid'), desde/hasta (AAAA, AAAA-MM o AAAA-MM-DD). Devuelve ficha (ROJ, ECLI,
-    órgano, fecha, sentido del fallo, materias) y los pasajes donde aparece, con su fundamento. Sin nada, un resumen
-    de la base (materias, normas más citadas, últimas guardadas). Materias y sentido son automáticos (orientativos)."""
-    return biblioteca.buscar(texto, norma, articulo, materia, organo, desde, hasta, max_resultados)
+    órgano, fecha, sentido del fallo, materias) y los pasajes donde aparece, con su fundamento; 'solo_ficha' = vista en
+    el buscador, sin leer. vista='linea': línea jurisprudencial (cronología por tribunal, sentidos, lo más reciente de
+    cada nivel). Sin nada, un resumen de la base. Materias y sentido son automáticos (orientativos)."""
+    return biblioteca.buscar(texto, norma, articulo, materia, organo, desde, hasta, max_resultados, vista)
 
 
 @mcp.tool()
@@ -684,7 +790,8 @@ _LIGHT = frozenset({
     "articulo_vigente", "buscar_ley", "indice_ley", "leer_boe", "novedades_boe", "sumario_boe", "relaciones_norma",
     "articulo_ue", "buscar_norma_ue", "catastro_referencia", "catastro_direccion", "catastro_parcela",
     "catastro_coordenadas", "validar_nif_iva", "buscar_subvenciones", "leer_convocatoria", "sumario_borme", "borme_actos",
-    "leer_documento_oficial", "estado", "diagnostico", "verificar_escrito"})
+    "leer_documento_oficial", "estado", "diagnostico", "verificar_escrito", "comparar_redacciones", "calculadoras",
+    "calcular"})
 
 _DOC_LIGHT = {  # lo que dicen de más en el premium, fuera
     "verificar_escrito": """Comprueba las CITAS DE LEYES de un borrador contra el BOE y la UE antes de presentarlo. Pega solo el

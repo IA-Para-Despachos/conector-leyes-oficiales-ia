@@ -20,7 +20,7 @@ import rutas
 RAIZ = rutas.ruta("datos") / "textos"
 # Convenios: lo más antiguo se borra solo al pasar del tope (se vuelve a descargar si hace falta). Sentencias: no se
 # borran solas (el PDF puede no existir ya); si se llena, deja de guardar y lo avisa.
-TOPES = {"convenios": 150_000_000, "sentencias": 300_000_000}
+TOPES = {"convenios": 150_000_000, "sentencias": 300_000_000, "doctrina": 100_000_000}  # doctrina: DGT y TEAC leídas
 MAX_ARCHIVO = 30_000_000
 _NOMBRE = re.compile(r"[0-9a-f]{64}\.jsonl")
 
@@ -90,10 +90,10 @@ def _archivos(carpeta: Path) -> list[Path]:
 
 
 def _hacer_sitio(espacio: str, carpeta: Path, nuevo: int) -> bool:
-    """Convenios: borra los más antiguos hasta que quepa. Sentencias: solo dice si cabe."""
+    """Convenios y doctrina: borra los más antiguos hasta que quepa. Sentencias: solo dice si cabe."""
     archivos = sorted(_archivos(carpeta), key=lambda p: p.stat().st_mtime)
     total = sum(p.stat().st_size for p in archivos)
-    if espacio != "convenios":
+    if espacio == "sentencias":
         return total + nuevo <= TOPES[espacio]
     while archivos and total + nuevo > TOPES[espacio]:
         viejo = archivos.pop(0)

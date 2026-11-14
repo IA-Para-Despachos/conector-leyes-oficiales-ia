@@ -236,6 +236,63 @@ def novedades_boe(contiene: str, desde: str, hasta: str = "hoy", seccion: str | 
                         "enteras). Prueba con menos palabras o con sinónimos."} if not encontrados else {})}
 
 
+BUSCADOR_BOE = f"{WEB}/buscar/boe.php"
+
+
+def buscar_boe_web(titulo: str = "", texto_: str = "", seccion: str = "", desde: str | None = None,
+                   hasta: str | None = None, max_resultados: int = 50) -> tuple[int, list[dict]]:
+    """El buscador web del BOE (diario, desde 1960): palabras del título y del texto, sección (1-5) y fechas de
+    publicación; los más recientes primero. Una sola petición. Devuelve (total, [{id, titulo, departamento,
+    publicacion, fuente}])."""
+    iso = lambda f: f"{fecha_aaaammdd(f)[:4]}-{fecha_aaaammdd(f)[4:6]}-{fecha_aaaammdd(f)[6:]}" if f else ""  # noqa: E731
+    params = [("campo[0]", "ORIS"), ("operador[0]", "and")] + ([(f"dato[0][{seccion}]", seccion)] if seccion else [])
+    params += [("campo[1]", "TITULOS"), ("dato[1]", " ".join(titulo.split())[:200]), ("operador[1]", "and"),
+               ("campo[3]", "DOC"), ("dato[3]", " ".join(texto_.split())[:200]), ("operador[3]", "and"),
+               ("campo[6]", "FPU"), ("operador[6]", "and"),
+               ("dato[6][0]", iso(desde)), ("dato[6][1]", iso(hasta)),
+               ("page_hits", "50"), ("sort_field[0]", "FPU"), ("sort_order[0]", "desc"),
+               ("accion", "Buscar")]
+    pagina = Sesion().texto(BUSCADOR_BOE, params)
+    if "No se han encontrado documentos" in pagina:
+        return 0, []
+    if 'class="resultado-busqueda"' not in pagina:
+        raise FuenteError("El buscador del BOE no devolvió la página de resultados; reintenta.")
+    total = int(campo(r"Resultados [0-9]{1,6} a [0-9]{1,6} de ([0-9.]{1,9})", pagina).replace(".", "") or 0)
+    docs = []
+    for li in bloques(pagina, '<li class="resultado-busqueda">', 6000)[:50]:
+        ident = campo(r"id=(BOE-[AB]-[0-9]{4}-[0-9]{1,6})", li)
+        if ident:
+            docs.append({"id": ident, "titulo": corto(plano(entre(li, "<p>", "</p>")), 600),
+                         "departamento": corto(plano(entre(li, '<p class="linea-dem">', "</p>")), 200),
+                         "publicacion": corto(" ".join(plano(entre(li, '<p class="linea-pub">', "</p>")).split()), 120),
+                         "fuente": f"{WEB}/diario_boe/txt.php?id={ident}"})
+    return total, docs[:tope(max_resultados, 50)]
+
+
+def buscar_dgsjfp(texto_: str, desde: str | None = None, hasta: str | None = None, max_resultados: int = 20) -> dict:
+    """Resoluciones de la DGSJFP (antes DGRN, hasta 2020) publicadas en el BOE: recursos contra la calificación de
+    registradores y notarios, consultas. Por palabras en el texto íntegro."""
+    if len(" ".join(texto_.split())) < 3:
+        raise ValueError("Indica la materia ('reserva de dominio', 'herencia yacente', 'cuentas anuales').")
+    n = tope(max_resultados, 50)
+    # Unas pocas palabras sin comillas se buscan primero como frase ('reserva de dominio'); si no hay, sueltas.
+    frase = f'"{" ".join(texto_.split())}"' if '"' not in texto_ and len(texto_.split()) <= 5 else texto_
+    for busca in dict.fromkeys((frase, texto_)):
+        total, docs = buscar_boe_web("Dirección General de Seguridad Jurídica y Fe Pública", busca, "3", desde, hasta, n)
+        t2, antiguas = (0, [])
+        if not desde or fecha_aaaammdd(desde) < "20200201":  # la DGRN cambió de nombre en enero de 2020
+            t2, antiguas = buscar_boe_web("Dirección General de los Registros y del Notariado", busca, "3", desde, hasta, n)
+        if docs or antiguas:
+            break
+    docs = (docs + antiguas)[:n]
+    return {"total": total + t2, "busqueda": busca, "resoluciones": docs, "fuente": BUSCADOR_BOE,
+            "orden": "Las más recientes primero (primero DGSJFP, después las de la DGRN).",
+            "uso": "Léela con leer_boe(id, buscar_en='...') para los fundamentos que importan.",
+            "aviso": "Las que ESTIMAN un recurso vinculan a los registradores mientras los tribunales no las anulen (art. "
+                     "327 de la Ley Hipotecaria); comprueba si hay sentencia posterior."
+            if docs else "Ninguna resolución con esas palabras: prueba con menos o con sinónimos."}
+
+
 _SIGLAS = {"iva": "impuesto sobre el valor anadido", "irpf": "impuesto sobre la renta de las personas fisicas",
            "lgt": "general tributaria", "lec": "de enjuiciamiento civil", "lsc": "de sociedades de capital",
            "lopd": "proteccion de datos personales", "lopdgdd": "proteccion de datos personales",
@@ -741,9 +798,10 @@ def _sin_efecto(ident: str | None) -> bool:
     return bool(comprobado and motivo)
 
 
-def articulo(ley: str, articulo_: str, max_caracteres: int = 30000) -> dict:
+def articulo(ley: str, articulo_: str, max_caracteres: int = 30000, fecha: str = "") -> dict:
     """Texto VIGENTE de un artículo o de cualquier bloque (disposiciones, anexos...). ley: sigla, nombre, número
-    o id BOE."""
+    o id BOE. fecha: la redacción que regía ese día (por defecto, hoy)."""
+    pasada = fecha_aaaammdd(fecha) if (fecha or "").strip() and _sin_acentos(fecha).strip().lower() != "hoy" else None
     ident, resuelta = resolver_ley(ley)
     indice = indice_ley(ident)["bloques"]
     avisos = ["Texto consolidado del BOE: tiene carácter informativo, no oficial."]
@@ -795,12 +853,18 @@ def articulo(ley: str, articulo_: str, max_caracteres: int = 30000) -> dict:
     if not versiones:
         raise FuenteError("El BOE no devolvió el texto del bloque.")
     # Vigente = la de fecha de vigencia más reciente que ya ha llegado (el BOE no las ordena por vigencia).
-    hoy = date.today().strftime("%Y%m%d")
+    hoy = pasada or date.today().strftime("%Y%m%d")
     orden = sorted(enumerate(versiones), key=lambda iv: (iv[1].get("fecha_vigencia") or "", iv[0]))
     # Una versión sin fecha de vigencia es una ya publicada que el BOE aún no ha fechado (p. ej. un RDL de 2026 que
     # rige más adelante): no cuenta como vigente y se avisa de ella.
     ya = [v for _, v in orden if v.get("fecha_vigencia") and v.get("fecha_vigencia") <= hoy]
     vigente = ya[-1] if ya else orden[-1][1]
+    if pasada:
+        avisos.append(f"Redacción que regía el {pasada[6:]}/{pasada[4:6]}/{pasada[:4]} (no la de hoy): úsala para hechos "
+                      "de esa fecha. Las 'versiones que aún no rigen' de los avisos son las posteriores a ese día.")
+        if not ya:
+            raise FuenteError(f"Ninguna redacción de {articulo_[:40]!r} regía el {pasada[6:]}/{pasada[4:6]}/{pasada[:4]}: "
+                              f"la primera es de {orden[0][1].get('fecha_vigencia') or 'fecha sin consignar en el BOE'}.")
     if not ya:  # ninguna versión ha entrado en vigor (vacatio legis, o un artículo nuevo aún sin fecha)
         avisos.append("ATENCIÓN: ninguna versión de este precepto rige todavía; las publicadas aún no rigen (entra "
                       f"{vigente.get('fecha_vigencia') or 'sin fecha en el BOE'}, {vigente.get('id_norma')}). "
@@ -837,7 +901,30 @@ def articulo(ley: str, articulo_: str, max_caracteres: int = 30000) -> dict:
             "fuente": f"{WEB}/buscar/act.php?id={ident}#{bloque['bloque']}", "avisos": avisos}
 
 
-def leer_boe(identificador: str, max_caracteres: int = 15000, desde: int = 0) -> dict:
+def comparar_redacciones(ley: str, articulo_: str, fecha_a: str, fecha_b: str = "hoy",
+                         max_caracteres: int = 12000) -> dict:
+    """La redacción de un artículo en dos fechas y qué cambió (frase a frase), con la norma que dio cada una."""
+    import difflib
+    a = articulo(ley, articulo_, 100_000, fecha_a)
+    b = articulo(ley, articulo_, 100_000, fecha_b)
+    frases = lambda t: [f.strip() for f in re.split(r"(?<=[.;:])\s+|\n", t) if f.strip()]  # noqa: E731
+    cambios = [{"cambio": "quitado" if d[0] == "-" else "añadido", "texto": corto(d[2:], 1500)}
+               for d in difflib.ndiff(frases(a["texto"]), frases(b["texto"])) if d[:1] in "-+"][:60]
+    fa, fb = (f"{x[6:]}/{x[4:6]}/{x[:4]}" for x in (fecha_aaaammdd(fecha_a), fecha_aaaammdd(fecha_b)))
+    return {"id": a["id"], "titulo": a["titulo"],
+            "en_a": {"fecha": fa, "vigente_desde": a["version_vigente_desde"], "dada_por": a["norma_de_esta_version"],
+                     "texto": recortar(a["texto"], max_caracteres)},
+            "en_b": {"fecha": fb, "vigente_desde": b["version_vigente_desde"], "dada_por": b["norma_de_esta_version"],
+                     "texto": recortar(b["texto"], max_caracteres)},
+            "resultado": f"{len(cambios)} frases distintas" if cambios else "misma redacción en las dos fechas",
+            "cambios": cambios,
+            "fuente": a["fuente"],
+            "avisos": ["Texto consolidado del BOE: informativo. 'cambios' compara frase a frase (lo quitado es de la "
+                       "fecha A y lo añadido, de la B); léelo entero antes de citar."]
+                      + [x for x in b["avisos"][1:] if "aún no rigen" in x or "derogad" in x.lower()]}
+
+
+def leer_boe(identificador: str, max_caracteres: int = 15000, desde: int = 0, buscar_en: str = "") -> dict:
     """Un documento del BOE (BOE-A/B, disposiciones y anuncios) o del BORME (BORME-A/B/C)."""
     ident = identificador.strip().upper()
     if not re.fullmatch(r"(BOE-[ABS]|BORME-[ABCS])-[0-9]{4}-[0-9-]{1,12}", ident):
@@ -852,6 +939,14 @@ def leer_boe(identificador: str, max_caracteres: int = 15000, desde: int = 0) ->
     cuerpo = raiz.find("texto")
     contenido = "\n".join("".join(p.itertext()).strip()
                           for p in parrafos(cuerpo, ("p", "td"))) if cuerpo is not None else ""
+    if buscar_en.strip():  # solo los párrafos que importan, con su epígrafe ('Fundamentos de derecho', '3.')
+        def rotulo(_s, p):  # un encabezado: línea corta, con mayúscula y sin puntuación final
+            p = p.strip()
+            return p if len(p) < 80 and p[:1].isupper() and not p.endswith((".", ",", ";", ":")) else None
+        return {"id": ident, "metadatos": {k: v for k, v in campos.items() if k in ("titulo", "fecha_publicacion",
+                                                                                    "departamento", "rango")},
+                "buscar_en": buscar_en[:200], **pasajes([("texto", contenido.split("\n"))], buscar_en, rotulo),
+                "fuente": f"{WEB}/{diario}/txt.php?id={ident}", "uso": "Texto íntegro: sin buscar_en (por partes con desde)."}
     return {"id": ident, "metadatos": campos, "caracteres_en_total": len(contenido),
             "texto": recortar(contenido, max_caracteres, desde),
             "fuente": f"{WEB}/{diario}/txt.php?id={ident}",

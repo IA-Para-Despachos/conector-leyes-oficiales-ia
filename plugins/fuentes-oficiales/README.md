@@ -14,7 +14,8 @@ enlace de cada dato. Solo lectura. Corre en tu ordenador y no envía nada a Juri
 ## Qué incluye
 | Área | Herramientas |
 |---|---|
-| Normativa del BOE | `articulo_vigente`, `buscar_ley`, `indice_ley`, `leer_boe`, `novedades_boe`, `sumario_boe`, `relaciones_norma` |
+| Normativa del BOE | `articulo_vigente` (también la redacción de una fecha pasada), `comparar_redacciones`, `buscar_ley`, `indice_ley`, `leer_boe`, `novedades_boe`, `sumario_boe`, `relaciones_norma` |
+| Plazos | `calcular_plazo` (administrativo, tributario, procesal, laboral o civil, con los festivos del BOE) |
 | Normativa de la UE | `articulo_ue`, `buscar_norma_ue` |
 | Otras fuentes | Catastro (4 herramientas), VIES (`validar_nif_iva`), subvenciones (`buscar_subvenciones`, `leer_convocatoria`), BORME del día (`sumario_borme`, `borme_actos`), `leer_documento_oficial` |
 | Comprobación | `verificar_escrito` (solo leyes del BOE y de la UE: «existe y está vigente»), `estado`, `diagnostico` |

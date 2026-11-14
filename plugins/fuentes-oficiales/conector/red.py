@@ -40,6 +40,11 @@ DOMINIOS = {
     # por lo mismo que REGCON: ninguna redirección desde otro dominio llega a ella. Su iCal vive en Google
     # Calendar, fuera de la lista: no se usa.
     "sede.agenciatributaria.gob.es": "aeat",
+    # Doctrina de otros organismos (12-nov-2026): resoluciones de la AEPD, consultas del ICAC (BOICAC) y criterios
+    # técnicos de la Inspección de Trabajo.
+    "www.aepd.es": "sistema",
+    "www.icac.gob.es": "fnmt",
+    "oeitss.gob.es": "sistema",
 }
 # Boletines donde REGCON enlaza el texto de los convenios (recogidos de sus enlaces y con el certificado comprobado
 # el 3 y 4-nov-2026). Fuera: bop.dipucr.es (certificado que no valida), bopbur.diputaciondeburgos.es y
