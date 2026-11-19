@@ -1,4 +1,4 @@
-# Fuentes oficiales (versión abierta) 0.3.1. Hecho por Jurium. Licencia MIT (LICENSE).
+# Fuentes oficiales (versión abierta) 0.3.2. Hecho por Jurium. Licencia MIT (LICENSE).
 """Red segura: solo HTTPS, solo dominios oficiales de la lista blanca y solo lectura.
 
 Cualquier URL (también una redirección) fuera de DOMINIOS se rechaza antes de conectar."""
@@ -45,6 +45,7 @@ DOMINIOS = {
     "www.aepd.es": "sistema",
     "www.icac.gob.es": "fnmt",
     "oeitss.gob.es": "sistema",
+    "servicios.ine.es": "sistema",                        # INE, API de series (IRAV para la actualización de rentas)
 }
 # Boletines donde REGCON enlaza el texto de los convenios (recogidos de sus enlaces y con el certificado comprobado
 # el 3 y 4-nov-2026). Fuera: bop.dipucr.es (certificado que no valida), bopbur.diputaciondeburgos.es y
@@ -67,7 +68,7 @@ BOLETINES = frozenset((  # solo estos valen como enlace de publicación de un co
 DOMINIOS |= {d: "fnmt" if d in _FNMT_BOLETINES else "sistema" for d in BOLETINES}
 MAX_BYTES = 8_000_000
 MAX_BYTES_PDF = 25_000_000  # un boletín entero en PDF puede pesar más que una página web
-VERSION = "0.3.1"
+VERSION = "0.3.2"
 # Marca de la copia: "desarrollo" aquí; empaquetar.py pone el perfil del paquete ("light" o "premium"). Va en el
 # User-Agent: un identificador opaco, sin datos de nadie.
 MARCA = "light"
@@ -102,6 +103,34 @@ class FuenteError(Exception):
     def __init__(self, mensaje: str, codigo: int | None = None):
         super().__init__(mensaje)
         self.codigo = codigo
+
+
+class CertificadoError(FuenteError):
+    """El certificado que llega no valida: casi siempre, un antivirus o cortafuegos que analiza HTTPS se pone en medio
+    y presenta uno suyo. Reintentar no sirve; diagnostico dice quién es y qué hacer."""
+
+    def __init__(self, host: str, detalle: str):
+        super().__init__(f"El certificado que llega de {host} no es el oficial ({detalle}): algo se pone en medio de "
+                         "la conexión, casi siempre un antivirus que analiza HTTPS. No es la web ni el conector: pide "
+                         "el diagnóstico del conector, que dice qué hacer.")
+        self.host = host
+
+
+# Antivirus y cortafuegos que analizan HTTPS firmando con un certificado propio: su nombre va en el emisor.
+_INTERCEPTORES = ("Avast", "AVG", "ESET", "Kaspersky", "Bitdefender", "Norton", "McAfee", "Trend Micro", "Sophos",
+                  "Panda", "Fortinet", "Zscaler", "Check Point", "Palo Alto", "Cisco")
+
+
+def quien_intercepta(host: str) -> str | None:
+    """Nombre del programa que firma el certificado que llega de host, o None si no se reconoce. Solo hace el saludo
+    TLS a un host de la lista (sin validar: es para leer el emisor) y no envía nada."""
+    if host not in DOMINIOS:
+        return None
+    try:
+        der = ssl.PEM_cert_to_DER_cert(ssl.get_server_certificate((host, 443), timeout=8))
+    except (OSError, ValueError):
+        return None
+    return next((n for n in _INTERCEPTORES if n.encode() in der), None)
 
 
 # Regla 3: un DNI (8 cifras y letra), NIE (X/Y/Z + 7 y letra) o NIF de persona física (K/L/M) no sale nunca hacia
@@ -280,10 +309,11 @@ class Sesion:
                     e.code, "caída temporal de la web oficial; reintenta en unos minutos" if e.code >= 500 else "error")
                 raise FuenteError(f"{host} respondió HTTP {e.code} ({motivo}).", e.code) from None
             except (urllib.error.URLError, OSError) as e:  # incluye TimeoutError y fallos de TLS
+                if isinstance(motivo := getattr(e, "reason", e), ssl.SSLCertVerificationError):
+                    raise CertificadoError(host, motivo.verify_message) from None
                 if intento < INTENTOS - 1 and limite - time.monotonic() > 5:
                     time.sleep(1.5 * (intento + 1))
                     continue
-                motivo = getattr(e, "reason", e)
                 if isinstance(motivo, TimeoutError) or "timed out" in str(motivo):
                     motivo = "no respondió a tiempo"
                 raise FuenteError(f"No se pudo conectar con {host}: {motivo}. Reintenta en unos minutos.") from None

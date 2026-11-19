@@ -1,4 +1,4 @@
-# Fuentes oficiales (versión abierta) 0.3.1. Hecho por Jurium. Licencia MIT (LICENSE).
+# Fuentes oficiales (versión abierta) 0.3.2. Hecho por Jurium. Licencia MIT (LICENSE).
 """Catastro (datos no protegidos), VIES (NIF-IVA europeo) y BDNS (subvenciones): APIs oficiales."""
 from __future__ import annotations
 
@@ -153,14 +153,19 @@ def _elegir(buscado: str, nombres: list[str], que: str) -> str:
 _ARTICULOS_FINALES = {"DE", "DEL", "D", "LA", "EL", "LOS", "LAS", "L"}  # al final del nombre de una vía
 
 
+_CATASTROS_FORALES = ("Catastros forales (consulta en su web): Navarra https://catastro.navarra.es/ · Bizkaia "
+                      "https://www.bizkaia.eus/es/catastro · Gipuzkoa https://www.gipuzkoa.eus/es/web/ogasuna/catastro · "
+                      "Álava https://web.araba.eus/es/hacienda/catastro")
+
+
 def _provincia_municipio(provincia: str, municipio: str) -> tuple[str, str]:
     """Nombres oficiales del Catastro para lo que escribe una persona ('Alicante', 'Elche' -> 'ALICANTE/ALACANT',
     'ELX'), o un error que orienta."""
     prov = _norm(provincia)
     prov = _ALIAS_PROVINCIA.get(prov, prov)
     if prov in _FORALES:
-        raise ValueError("País Vasco y Navarra tienen catastro foral propio (diputaciones forales y Gobierno de "
-                         "Navarra): sus inmuebles no están en el Catastro estatal.")
+        raise ValueError("País Vasco y Navarra tienen catastro foral propio: sus inmuebles no están en el Catastro "
+                         "estatal. " + _CATASTROS_FORALES)
     provincias = [p.get("np", "") for p in _primeros(json_(f"{CATASTRO}/ObtenerProvincias").get(
         "consulta_provincieroResult", {}).get("provinciero", {}).get("prov"))]
     prov = _elegir(prov, provincias, "provincia")
@@ -269,7 +274,7 @@ def catastro_por_coordenadas(latitud: float | str, longitud: float | str) -> dic
         error = "; ".join(str(e.get("des", ""))[:200] for e in _primeros(r.get("lerr"), 3) if isinstance(e, dict))
         return {"latitud": lat, "longitud": lon, "total": 0, "fuente": "https://www1.sedecatastro.gob.es/",
                 "aviso": f"El Catastro no tiene parcela en ese punto ({error or 'sin referencia'}): suele ser vía "
-                         "pública, o País Vasco y Navarra (catastro foral). Afina el punto sobre la finca."}
+                         "pública, o País Vasco y Navarra (catastro foral). Afina el punto sobre la finca. " + _CATASTROS_FORALES}
     return {"latitud": lat, "longitud": lon, "direccion_en_el_punto": corto(coord.get("ldt"), 300),
             **consultar_catastro(rc)}
 

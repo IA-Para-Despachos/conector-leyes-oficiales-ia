@@ -1,4 +1,4 @@
-# Fuentes oficiales (versión abierta) 0.3.1. Hecho por Jurium. Licencia MIT (LICENSE).
+# Fuentes oficiales (versión abierta) 0.3.2. Hecho por Jurium. Licencia MIT (LICENSE).
 """Grafo normativo del BOE: qué normas modifican, derogan, desarrollan o declaran inconstitucional una norma (y a
 cuáles afecta ella), a partir del "análisis" de la API de datos abiertos; y, por artículo, qué norma dio cada versión
 (el bloque del texto consolidado). El análisis se pide en XML: en JSON el BOE solo devuelve una materia de varias."""
@@ -303,6 +303,8 @@ def relaciones_norma(ley: str, articulo: str = "", tipo: str = "todas", max_resu
             avisos.append("El análisis del BOE no nombra este artículo en ninguna relación del tipo pedido.")
     if not datos["consolidada"]:
         avisos.append("Norma sin texto consolidado: el análisis sale del diario del BOE.")
+    if (rdl := estado_decreto_ley(ident)):
+        salida["estado_decreto_ley"] = rdl["estado"]
     salida["avisos"] = avisos
     return salida
 
@@ -335,3 +337,43 @@ def avisos_tc(ident: str, articulo_titulo: str, vigente_desde: str | None = None
             salida.append((1, f"Hay una cuestión o recurso de inconstitucionalidad admitido sobre este artículo "
                               f"({r['norma'] or r['id']}): «{r['texto'][:200]}». Puede estar ya resuelto: buscar_tc."))
     return salida[:10]
+
+
+_RDL: dict[str, dict | None] = {}
+
+
+def estado_decreto_ley(ident: str | None) -> dict | None:
+    """Si la norma es un real decreto-ley: si el Congreso lo convalidó, lo derogó (no convalidado) o está pendiente
+    (art. 86.2 CE), según los metadatos y el análisis del BOE. None si no es un RDL o no se pudo saber."""
+    if not ident or not re.fullmatch(r"BOE-A-[0-9]{4}-[0-9]{1,6}", ident):
+        return None
+    if ident in _RDL:
+        return _RDL[ident]
+    try:
+        meta = (boe.json_(f"{boe.API}/legislacion-consolidada/id/{ident}/metadatos").get("data") or [{}])[0]
+        if (meta.get("rango") or {}).get("texto") != "Real Decreto-ley":
+            _RDL[ident] = None
+            return None
+        filas = _analisis(ident)["posteriores"]
+    except (FuenteError, IndexError, AttributeError):
+        return None  # sin caché: puede ser una caída
+    conv = next((f for f in filas if f[0] == "301" or "convalidaci" in _llano(f[1])), None)
+    derog = next((f for f in filas if _llano(f[1]) == "se deroga" and "resoluci" in _llano(f[3])), None)
+    publicado = str(meta.get("fecha_publicacion") or "")
+    r = {"norma": corto((meta.get("titulo") or ident).split(", por ")[0], 80), "id": ident}
+    baja = str(meta.get("fecha_derogacion") or "")
+    if conv:
+        r |= {"convalidado": True, "estado": f"convalidado por el Congreso (acuerdo: {conv[2] or conv[3][:80]})"}
+    elif derog:
+        r |= {"convalidado": False, "estado": f"NO CONVALIDADO: el Congreso acordó su derogación ({derog[2]}); derogado "
+                                              f"desde {f'{baja[:4]}-{baja[4:6]}-{baja[6:8]}' if len(baja) >= 8 else 'la fecha que indique el BOE'}"}
+    elif re.fullmatch(r"[0-9]{8}", publicado) and (date.today() - date(int(publicado[:4]), int(publicado[4:6]),
+                                                                       int(publicado[6:]))).days <= 60:
+        r |= {"convalidado": None, "estado": "pendiente de convalidación o derogación por el Congreso (30 días desde su "
+                                             "promulgación, art. 86.2 CE): puede decaer"}
+    else:
+        r |= {"convalidado": None, "estado": "no consta en el BOE su convalidación ni su derogación: compruébalo"}
+    if len(_RDL) > 200:
+        _RDL.clear()
+    _RDL[ident] = r
+    return r

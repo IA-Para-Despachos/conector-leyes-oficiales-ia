@@ -3,7 +3,7 @@ name: ordenanzas-municipales
 description: Localiza y lee ordenanzas y reglamentos municipales (fiscales, de terrazas, ruidos, urbanismo, licencias, tasas, IBI, plusvalía, ICIO...) en la web oficial del ayuntamiento o en el Boletín Oficial de la Provincia, con el navegador si hace falta, y responde citando la versión y el enlace oficial. Úsala cuando pregunten qué dice una ordenanza de un municipio concreto o qué tipo, tasa o bonificación aplica un ayuntamiento.
 ---
 
-<!-- Fuentes oficiales (versión abierta) 0.3.1. Hecho por Jurium. Licencia MIT (LICENSE). -->
+<!-- Fuentes oficiales (versión abierta) 0.3.2. Hecho por Jurium. Licencia MIT (LICENSE). -->
 
 # Ordenanzas municipales, vía web oficial y navegador
 
@@ -34,6 +34,11 @@ versión es la vigente es del usuario.** Díselo en la respuesta.
    versión posterior. Si no puedes asegurarla, dilo.
 5. **Responde** con: ordenanza (nombre y municipio), artículo, texto literal de lo relevante, fecha de
    la versión, enlace oficial y el aviso de vigencia.
+
+**IBI de un inmueble:** la ordenanza da el tipo y las bonificaciones; el inmueble (uso, superficie, año) sale de
+`catastro_referencia`. El **valor catastral no es público**: lo da la Sede Electrónica del Catastro al titular (o a quien
+autorice) con certificado; no lo calcules ni lo estimes. La ponencia de valores del municipio se publica en el BOP (en
+País Vasco y Navarra, catastro foral). Cuota = base liquidable × tipo, solo con el valor que aporte el usuario.
 
 ## Límites
 - Una ordenanza cada vez, a petición del usuario. Nada de descargas masivas.

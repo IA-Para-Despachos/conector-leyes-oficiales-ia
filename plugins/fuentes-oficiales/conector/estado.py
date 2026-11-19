@@ -1,4 +1,4 @@
-# Fuentes oficiales (versión abierta) 0.3.1. Hecho por Jurium. Licencia MIT (LICENSE).
+# Fuentes oficiales (versión abierta) 0.3.2. Hecho por Jurium. Licencia MIT (LICENSE).
 """Qué fuentes responden ahora: una petición ligera a cada una, a la vez (un hilo por fuente) y con plazo corto."""
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import time
 import perfil
 from boe import API, WEB
 from otras import BDNS, CATASTRO
-from red import FuenteError, Sesion
+from red import CertificadoError, FuenteError, Sesion
 
 PLAZO = 8  # segundos por fuente
 LENTA = 3  # a partir de aquí, 'lenta'
@@ -47,6 +47,8 @@ def _comprobar(nombre: str, salida: dict) -> None:
             salida[nombre] = {"estado": "caída", "segundos": segundos, "motivo": "respondió vacío"}
         else:
             salida[nombre] = {"estado": "ok" if segundos < LENTA else "lenta", "segundos": segundos}
+    except CertificadoError as e:  # no está caída: algo intercepta la conexión (lo explica diagnostico)
+        salida[nombre] = {"estado": "caída", "certificado": e.host, "motivo": str(e)[:150]}
     except FuenteError as e:
         salida[nombre] = {"estado": "caída", "segundos": round(time.monotonic() - inicio, 1), "motivo": str(e)[:150]}
     except Exception as e:  # noqa: BLE001  (un fallo inesperado de una fuente no tumba la comprobación de las demás)

@@ -1,5 +1,14 @@
 # Novedades del conector de fuentes oficiales
 
+## 0.3.2 · noviembre de 2026
+- **Antivirus que analizan HTTPS (Avast, AVG, ESET, Kaspersky…):** si se ponen en medio de la conexión, algunas fuentes
+  (subvenciones, ICAC) fallaban como si la web estuviera caída. Ahora el conector lo reconoce, no reintenta
+  y `diagnostico` dice qué programa es y qué direcciones añadir como excepción. Más detalle en `FAQ.md`.
+- **Calculadoras nuevas:** actualización de la renta del alquiler con el IRAV del INE, plazos de tanteo y retracto y
+  mayorías de la junta de propietarios. Como las demás, leen en el BOE el artículo del que salen.
+- **Reales decretos-ley:** si la redacción de un artículo la dio un RDL, se dice si el Congreso lo convalidó o lo derogó
+  (en `articulo_vigente`, `relaciones_norma`, `verificar_escrito` y las calculadoras).
+
 ## 0.3.1 · noviembre de 2026
 - **Arreglo para Mac:** el conector no arrancaba en macOS («el sistema no dejó poner el tope de memoria»). macOS no
   admite el límite de memoria que usábamos; ahora, en Mac, el servidor vigila la memoria de las herramientas y de la
@@ -14,9 +23,10 @@
 - **Instalación con un solo texto** (`INSTALAR.md`), para Windows y Mac, sin ejecutables, con el aviso de privacidad.
 - **Skill `fuentes-ayuda`:** diez ejemplos copiables por áreas. Nueva `FAQ.md`.
 - `estado` y `diagnostico` indican la versión y quién hace el conector.
-- **`calcular_plazo`:** fecha de vencimiento de un plazo administrativo (también tributario), procesal, laboral o civil,
-  con la norma de cómputo citada y los festivos nacionales y autonómicos leídos de la resolución anual del BOE; los
-  locales se pueden añadir.
+- **Calculadoras que comprueban la ley antes de calcular** (`calculadoras` y `calcular`): plazos con festivos oficiales,
+  intereses legales y de demora con el tipo de cada año, plazo de pago de una liquidación o un apremio. Cada una lee en el BOE el artículo del que sale: si la
+  ley ha cambiado, calcula con lo nuevo y lo dice.
+- **Skills nuevas:** revisión de contratos con semáforo y perfil de estilo del despacho.
 - **Redacción a una fecha:** `articulo_vigente(fecha=...)` da la redacción que regía ese día y `comparar_redacciones`,
   qué frases cambiaron entre dos fechas y qué norma dio cada redacción.
 - `verificar_escrito` comprueba que lo entrecomillado junto a la cita de un artículo está literal en él.

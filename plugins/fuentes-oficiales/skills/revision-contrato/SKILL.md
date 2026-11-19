@@ -3,7 +3,7 @@ name: revision-contrato
 description: Revisa un contrato (arrendamiento, compraventa, prestación de servicios, laboral, préstamo, pacto de socios, encargo profesional...) cláusula a cláusula con un semáforo (verde, ámbar, rojo), cada riesgo apoyado en el artículo vigente leído en la fuente oficial con el conector fuentes-oficiales, y propone redacciones alternativas. Úsala cuando pidan "revisa este contrato", "¿qué riesgos tiene?", "semáforo", "¿está bien este contrato de alquiler?", "mira las cláusulas", aunque no digan semáforo.
 ---
 
-<!-- Fuentes oficiales (versión abierta) 0.3.1. Hecho por Jurium. Licencia MIT (LICENSE). -->
+<!-- Fuentes oficiales (versión abierta) 0.3.2. Hecho por Jurium. Licencia MIT (LICENSE). -->
 
 # Revisión de contrato con semáforo (cada riesgo, con su artículo leído)
 

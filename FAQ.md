@@ -23,6 +23,13 @@ Pide `diagnostico`: separa «la web no responde» (espera y reintenta) de «la w
 entiende» (hace falta una actualización). Mientras tanto, consulta esa
 fuente en su web oficial.
 
+**Las subvenciones fallan y el BOE no: «el certificado no es el oficial».**
+Es el antivirus (Avast, AVG, ESET, Kaspersky…) o el cortafuegos de la empresa: analiza las conexiones seguras poniéndose
+en medio con un certificado suyo. Esas webs solo se aceptan con el certificado oficial de la FNMT, así que el conector
+lo rechaza a propósito. El `diagnostico` dice qué programa es y qué direcciones añadir como excepción de su análisis
+HTTPS (no lo desactives entero). Lo haces tú o tu informático; la conexión sigue cifrada y el conector sigue
+comprobando que es la web oficial.
+
 **El plugin o sus datos están en OneDrive (u otra nube).**
 La nube puede sincronizar y bloquear archivos mientras el conector los usa. Excluye `.claude` de la sincronización, o
 instala el plugin en una carpeta de usuario fuera de ella. El `diagnostico` avisa si lo detecta.

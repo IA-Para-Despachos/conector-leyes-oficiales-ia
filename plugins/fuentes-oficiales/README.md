@@ -15,7 +15,8 @@ enlace de cada dato. Solo lectura. Corre en tu ordenador y no envía nada a Juri
 | Área | Herramientas |
 |---|---|
 | Normativa del BOE | `articulo_vigente` (también la redacción de una fecha pasada), `comparar_redacciones`, `buscar_ley`, `indice_ley`, `leer_boe`, `novedades_boe`, `sumario_boe`, `relaciones_norma` |
-| Plazos | `calcular_plazo` (administrativo, tributario, procesal, laboral o civil, con los festivos del BOE) |
+| Calculadoras | `calculadoras` y `calcular`: plazos (con los festivos del BOE), intereses legales y de demora, plazo de pago de deudas, actualización de la renta del alquiler (IRAV del INE), tanteo y retracto, mayorías de la junta de propietarios; cada una comprueba en el BOE la norma de la que sale antes de calcular |
+| Skills de despacho | `revision-contrato` (semáforo) y `perfil-estilo` |
 | Normativa de la UE | `articulo_ue`, `buscar_norma_ue` |
 | Otras fuentes | Catastro (4 herramientas), VIES (`validar_nif_iva`), subvenciones (`buscar_subvenciones`, `leer_convocatoria`), BORME del día (`sumario_borme`, `borme_actos`), `leer_documento_oficial` |
 | Comprobación | `verificar_escrito` (solo leyes del BOE y de la UE: «existe y está vigente»), `estado`, `diagnostico` |
@@ -62,4 +63,4 @@ Nada promocional sale en la respuesta de ninguna herramienta jurídica.
 ## Licencia
 Código bajo licencia MIT ([LICENSE](LICENSE)). El nombre y el logo de Jurium no se licencian.
 
-Versión 0.3.1. Cambios en [NOVEDADES.md](NOVEDADES.md); dudas de instalación en [FAQ.md](FAQ.md).
+Versión 0.3.2. Cambios en [NOVEDADES.md](NOVEDADES.md); dudas de instalación en [FAQ.md](FAQ.md).

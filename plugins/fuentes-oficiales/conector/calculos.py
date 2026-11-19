@@ -1,4 +1,4 @@
-# Fuentes oficiales (versión abierta) 0.3.1. Hecho por Jurium. Licencia MIT (LICENSE).
+# Fuentes oficiales (versión abierta) 0.3.2. Hecho por Jurium. Licencia MIT (LICENSE).
 """Calculadoras del despacho (plazos, intereses, recargos, plazos de pago, despido, embargo, prorrata del IVA, costas).
 Antes de calcular, cada una lee en el BOE los artículos de los que sale y usa los números de su texto vigente (motor
 'norma'); lo que cambia cada año (festivos, SMI, tipos de interés) también se lee del BOE. Un catálogo y una sola
@@ -105,8 +105,13 @@ def norma(cita: str, ley: str, articulo_: str, valores: dict | None = None, regl
     if faltan:
         estado = (estado + ". " if cambios else "") + f"no reconozco en el texto vigente: {', '.join(faltan)} (revisa el artículo)"
     pendientes = [x for x in a["avisos"][1:] if "aún no rigen" in x or "efectos en fechas" in x or "derogad" in x.lower()]
+    from relaciones import estado_decreto_ley  # la redacción de un RDL no convalidado puede decaer
+    rdl = estado_decreto_ley(a["norma_de_esta_version"])
+    if rdl and rdl["convalidado"] is not True:
+        pendientes.insert(0, f"esta redacción la dio el {rdl['norma']}, {rdl['estado']}")
     return leidos, {"cita": cita, "fuente": a["fuente"], "redaccion_vigente_desde": a["version_vigente_desde"],
-                    "dada_por": a["norma_de_esta_version"], "comprobado": date.today().isoformat(), "estado": estado,
+                    "dada_por": a["norma_de_esta_version"], **({"decreto_ley": rdl["estado"]} if rdl else {}),
+                    "comprobado": date.today().isoformat(), "estado": estado,
                     "fiable": not faltan, **({"atencion": pendientes[:2]} if pendientes else {})}
 
 
@@ -668,6 +673,249 @@ def costas_limite(cuantia: float = 0.0, inestimable: bool = False, litigantes: i
     return _con_normas(r, [ficha])
 
 
+# ---------- Alquiler: actualización de la renta (art. 18 LAU e IRAV del INE) ----------
+_IRAV = "https://servicios.ine.es/wstempus/js/ES/DATOS_SERIE/IRAV1"
+
+
+def irav(fecha: date, mes_indice: str = "") -> tuple[float, str, list[str]]:
+    """Variación anual del IRAV que vale en la fecha (art. 18 LAU: el último publicado): (porcentaje, AAAA-MM, avisos).
+    El INE no da la fecha de publicación en su API y lo publica hacia mediados del mes siguiente: sin mes_indice se toma
+    el último que con seguridad ya estaba publicado (el del mes anterior desde el día 15; antes, el de dos meses atrás)."""
+    from red import json_
+    datos = json_(_IRAV, {"nult": 36})
+    serie = {(int(d["Anyo"]), int(d["FK_Periodo"])): float(d["Valor"]) for d in (datos or {}).get("Data", [])
+             if isinstance(d, dict) and str(d.get("Anyo", "")).isdigit() and 1 <= int(d.get("FK_Periodo", 0)) <= 12
+             and isinstance(d.get("Valor"), (int, float))}
+    if not serie:
+        raise FuenteError("El INE no devolvió la serie del IRAV; reintenta o míralo en ine.es.")
+    if mes_indice.strip():
+        m_ = re.fullmatch(r"(\d{4})-(\d{1,2})", mes_indice.strip())
+        clave = (int(m_.group(1)), int(m_.group(2))) if m_ else None
+        if not clave or clave >= (fecha.year, fecha.month):
+            raise ValueError("mes_indice: 'AAAA-MM', un mes anterior al de la actualización.")
+        if clave not in serie:
+            raise FuenteError(f"El INE no tiene IRAV de {mes_indice} en los últimos 36 meses.")
+        return serie[clave], f"{clave[0]}-{clave[1]:02d}", []
+    atras = 1 if fecha.day >= 15 else 2
+    limite = (fecha.year, fecha.month - atras) if fecha.month > atras else (fecha.year - 1, fecha.month - atras + 12)
+    previos = [k for k in serie if k <= limite]
+    if not previos:
+        raise FuenteError("No hay IRAV publicado para esa fecha en la serie del INE (últimos 36 meses).")
+    a, m = max(previos)
+    avisos = [f"Se toma el IRAV de {a}-{m:02d}, el último que con seguridad estaba publicado el {fecha.isoformat()} (el INE "
+              "lo publica hacia mediados del mes siguiente). Si ese día ya estaba publicado el siguiente, repite con "
+              "mes_indice='AAAA-MM'."]
+    if (a, m) < limite:
+        avisos.append(f"El último IRAV que da el INE es de {a}-{m:02d}: para esta fecha puede faltar uno posterior.")
+    return serie[(a, m)], f"{a}-{m:02d}", avisos
+
+
+def actualizacion_renta(pacto: str, renta: float = 0.0, fecha_actualizacion: str = "", uso: str = "vivienda",
+                        porcentaje_pactado: float = 0.0, mes_indice: str = "") -> dict:
+    """pacto (lo que dice el contrato): ninguno (sin cláusula), sin_indice (cláusula sin índice: IRAV) o porcentaje (el
+    índice pactado, p. ej. el IPC, en porcentaje_pactado). renta: la mensual (sin ella, solo el porcentaje).
+    fecha_actualizacion: sin ella, hoy. uso: vivienda (art. 18 LAU) u otro (local: lo pactado). mes_indice: 'AAAA-MM'."""
+    if renta < 0:
+        raise ValueError("renta: la mensual vigente (o nada, para obtener solo el porcentaje).")
+    uso = _sin_acentos(uso.strip().lower())
+    pacto = _sin_acentos(pacto.strip().lower()).replace(" ", "_")
+    if pacto not in ("ninguno", "sin_indice", "porcentaje"):
+        raise ValueError("pacto: ninguno, sin_indice o porcentaje (con porcentaje_pactado).")
+    f = _fecha(fecha_actualizacion, "fecha_actualizacion") if fecha_actualizacion.strip() else date.today()
+    fichas, avisos = [], []
+    if uso != "vivienda":
+        if pacto != "porcentaje":
+            raise ValueError("En un arrendamiento de uso distinto (local) la renta se actualiza según lo pactado: indica "
+                             "pacto='porcentaje' y el porcentaje del índice pactado (p. ej. el IPC).")
+        pct = porcentaje_pactado
+        calculo = [f"uso distinto de vivienda: lo pactado, {_num(pct)} %"]
+        avisos.append("Arrendamiento para uso distinto del de vivienda: rige lo pactado (art. 4.3 LAU); el tope del IRAV es "
+                      "de la vivienda.")
+    else:
+        _p, ficha = norma("art. 18 LAU", "LAU", "18", reglas={
+            "sin pacto no hay actualización": r"en defecto de pacto expreso, no se aplicara actualizacion",
+            "pacto sin índice: IRAV": r"no detalle el indice o metodologia de referencia, la renta se actualizara",
+            "tope del IRAV": r"no podra exceder del resultado de aplicar la variacion porcentual"})
+        fichas.append(ficha)
+        if pacto == "ninguno":
+            r = {"porcentaje_aplicado": 0.0, **({"renta_actual": renta, "renta_actualizada": renta} if renta else {}),
+                 "calculo": ["sin pacto expreso de actualización no se actualiza la renta (art. 18.1 LAU)"], "avisos": avisos}
+            return _con_normas(r, fichas)
+        tope, mes, av = irav(f, mes_indice)
+        avisos += av
+        fichas.append({"cita": f"IRAV del INE ({mes}, variación anual)", "fuente": f"{_IRAV}?nult=36",
+                       "comprobado": date.today().isoformat(), "estado": f"leído en el INE: {_num(tope)} %", "fiable": True})
+        if pacto == "sin_indice":
+            pct = tope
+            calculo = [f"cláusula sin índice: IRAV de {mes}, {_num(tope)} %"]
+        else:
+            pct = min(porcentaje_pactado, tope)
+            calculo = [f"índice pactado {_num(porcentaje_pactado)} %, con el tope del IRAV de {mes} ({_num(tope)} %): "
+                       f"{_num(pct)} %"]
+        avisos.append("Para contratos anteriores a la redacción vigente del art. 18 LAU, mira su régimen transitorio.")
+    nueva = round(renta * (1 + pct / 100), 2)
+    r = {"porcentaje_aplicado": round(pct, 4), "calculo": calculo,
+         **({"renta_actual": renta, "renta_actualizada": nueva, "incremento": round(nueva - renta, 2)} if renta else {}),
+         "avisos": avisos + ["La renta actualizada se exige desde el mes siguiente a la notificación por escrito con el "
+                             "porcentaje aplicado (art. 18.2 LAU)."]}
+    return _con_normas(r, fichas)
+
+
+# ---------- Tanteo y retracto: plazos de caducidad (art. 25 LAU y art. 1524 CC) ----------
+_RETRACTO = {  # tipo -> (cita, ley, artículo, regex de los días, días conocidos, desde cuándo se cuenta)
+    "tanteo_arrendatario": ("art. 25.2 LAU (tanteo del arrendatario)", "LAU", "25",
+                            r"tanteo sobre la finca arrendada en 1 plazo de (\d+) dias naturales", 30,
+                            "desde el día siguiente a la notificación fehaciente de la decisión de vender, el precio y las "
+                            "condiciones esenciales"),
+    "retracto_arrendatario": ("art. 25.3 LAU (retracto del arrendatario)", "LAU", "25",
+                              r"el derecho de retracto caducara a los (\d+) dias naturales", 30,
+                              "desde el día siguiente a la notificación que el comprador debe hacer de la compraventa "
+                              "mediante entrega de copia de la escritura"),
+    "retracto_legal": ("art. 1524 CC (retracto legal: comuneros, colindantes)", "CC", "1524",
+                       r"retracto legal sino dentro de (\d+) dias", 9,
+                       "desde la inscripción en el Registro y, en su defecto, desde que el retrayente tuvo conocimiento "
+                       "de la venta"),
+}
+
+
+def plazo_retracto(tipo: str, fecha: str) -> dict:
+    """tipo: tanteo_arrendatario, retracto_arrendatario (vivienda; el local de negocio, art. 31 LAU, remite al 25) o
+    retracto_legal (comuneros y colindantes, arts. 1522 y 1523 CC). fecha: la de la notificación, inscripción o
+    conocimiento de la que parte el plazo."""
+    tipo = _sin_acentos(tipo.strip().lower()).replace(" ", "_")
+    if tipo not in _RETRACTO:
+        raise ValueError("tipo: " + ", ".join(_RETRACTO) + ".")
+    cita, ley, art, rx, conocido, desde = _RETRACTO[tipo]
+    inicio = _fecha(fecha, "fecha")
+    v, ficha = norma(cita, ley, art, valores={"días": (rx, conocido)})
+    _c, ficha_cc = norma("art. 5 Código Civil", "CC", "5", reglas={"no se excluyen los inhábiles": r"no se excluyen los dias inhabiles"})
+    dias = int(v["días"])
+    vence = inicio + timedelta(days=dias)
+    avisos = ["Plazo de CADUCIDAD en días naturales, sin excluir inhábiles (art. 5 CC): no se interrumpe. No lo apures: "
+              "si el último día es inhábil, que valga presentar al día siguiente depende de la doctrina aplicable; "
+              "compruébalo.",
+              f"Se cuenta {desde}."]
+    if tipo == "retracto_arrendatario":
+        avisos.append("Si no hubo notificación del tanteo, o el precio o las condiciones de la venta son más ventajosos que "
+                      "lo notificado, el retracto procede igualmente (art. 25.3 LAU). Mira también las renuncias pactadas "
+                      "(art. 25.8) y las ventas conjuntas de todo el edificio (art. 25.7).")
+    if tipo == "retracto_legal":
+        avisos.append("Si la finca no se inscribe, el plazo corre desde el conocimiento de la venta: la prueba de esa fecha "
+                      "es lo decisivo. Prelación entre retractos: art. 1524 párrafo 2 CC y art. 25.4 LAU.")
+    return _con_normas({"tipo": tipo, "fecha_inicial": inicio.isoformat(),
+                        "empieza_a_contar": (inicio + timedelta(days=1)).isoformat(), "plazo": f"{dias} días naturales",
+                        "vence": vence.isoformat(), "vence_dia": _DIAS[vence.weekday()], "avisos": avisos}, [ficha, ficha_cc])
+
+
+# ---------- Propiedad horizontal: mayorías del art. 17 LPH ----------
+_TERCIO = r"1 tercio de los integrantes de la comunidad que representen, a su vez, 1 tercio de las cuotas"
+_MAYORIA = r"mayoria de los propietarios, que, a su vez, representen la mayoria de las cuotas"
+_SIMPLE = r"mayoria simple de los propietarios, que, a su vez, representen la mayoria simple de las cuotas"
+_QUINTOS = r"3 quintas partes del total de los propietarios"
+_ACUERDOS_LPH = {  # acuerdo -> (apartado, mayoría, regla del texto, ¿cuentan los ausentes del art. 17.8?)
+    "telecomunicaciones_renovables": ("17.1", "tercio", _TERCIO, False),
+    "accesibilidad_ascensor": ("17.2", "mayoria", _MAYORIA, True),
+    "eficiencia_energetica": ("17.2 (párrafo tercero)", "simple", _SIMPLE, True),
+    "servicios_comunes_porteria": ("17.3", "tres_quintos", _QUINTOS, True),
+    "arrendamiento_elementos_comunes": ("17.3", "tres_quintos", _QUINTOS, True),
+    "mejoras_no_exigibles": ("17.4", "tres_quintos", _QUINTOS, True),
+    "division_agregacion_estructura": ("17.4 (párrafo tercero)", "tres_quintos", _QUINTOS, True),
+    "viviendas_turisticas": ("17.12", "tres_quintos", _QUINTOS, True),
+    "titulo_o_estatutos": ("17.6", "unanimidad", r"unanimidad del total de los propietarios", True),
+    "ordinario": ("17.7", "mayoria", r"mayoria del total de los propietarios que, a su vez, representen la mayoria de "
+                                      r"las cuotas", True),
+}
+
+
+def mayoria_lph(acuerdo: str, propietarios: int, favor_propietarios: int, favor_cuotas: float,
+                cuotas_total: float = 100.0, contra_propietarios: int = 0, contra_cuotas: float = 0.0,
+                ausentes_propietarios: int = 0, ausentes_cuotas: float = 0.0, segunda_convocatoria: bool = False,
+                presentes_propietarios: int = 0, presentes_cuotas: float = 0.0, privativo: bool = False) -> dict:
+    """acuerdo: telecomunicaciones_renovables, accesibilidad_ascensor, eficiencia_energetica, servicios_comunes_porteria
+    (portería, conserjería, vigilancia u otros servicios comunes), arrendamiento_elementos_comunes, mejoras_no_exigibles, division_agregacion_estructura, viviendas_turisticas,
+    titulo_o_estatutos u ordinario. Votos en número de propietarios y en cuotas (sobre cuotas_total). ausentes_*: los
+    citados que no fueron (art. 17.8). segunda_convocatoria (solo ordinario) con presentes_*. privativo: obra para uso
+    privativo (sin ausentes)."""
+    acuerdo = _sin_acentos(acuerdo.strip().lower()).replace(" ", "_")
+    if acuerdo not in _ACUERDOS_LPH:
+        raise ValueError("acuerdo: " + ", ".join(_ACUERDOS_LPH) + ".")
+    apartado, clase, regla, cuentan_ausentes = _ACUERDOS_LPH[acuerdo]
+    propietarios = int(propietarios)
+    p = {"favor": int(favor_propietarios), "contra": int(contra_propietarios), "ausentes": int(ausentes_propietarios),
+         "presentes": int(presentes_propietarios)}
+    c = {"favor": float(favor_cuotas), "contra": float(contra_cuotas), "ausentes": float(ausentes_cuotas),
+         "presentes": float(presentes_cuotas)}
+    if propietarios < 1 or cuotas_total <= 0 or min(p.values()) < 0 or min(c.values()) < 0:
+        raise ValueError("propietarios y cuotas_total positivos; votos y cuotas, sin negativos.")
+    if p["favor"] + p["contra"] + p["ausentes"] > propietarios or c["favor"] + c["contra"] + c["ausentes"] > cuotas_total + 1e-9:
+        raise ValueError("A favor, en contra y ausentes no pueden sumar más que el total (propietarios o cuotas).")
+    if segunda_convocatoria and acuerdo != "ordinario":
+        raise ValueError("La segunda convocatoria con mayoría de asistentes es solo para los acuerdos ordinarios (art. "
+                         "17.7); las mayorías reforzadas se cuentan sobre el total también en segunda convocatoria.")
+    reglas = {f"mayoría del art. {apartado}": regla,
+              "ausentes que no se oponen en 30 días (art. 17.8)": r"computaran como votos favorables los de aquellos "
+                                                                  r"propietarios ausentes"}
+    if segunda_convocatoria:
+        reglas["segunda convocatoria (art. 17.7)"] = (r"mayoria de los asistentes, siempre que esta represente, a su "
+                                                      r"vez, mas de la mitad del valor de las cuotas de los presentes")
+    _v, ficha = norma(f"art. {apartado} LPH", "LPH", "17", reglas=reglas)
+    avisos = []
+
+    def cumple(fp: float, fc: float) -> bool:
+        if segunda_convocatoria:
+            return fp > p["presentes"] / 2 and fc > c["presentes"] / 2
+        def llega(num: int, den: int, estricto: bool = False) -> bool:  # fracción del total, sin errores de coma flotante
+            ok = lambda v, t: v * den > num * t + 1e-9 if estricto else v * den >= num * t - 1e-9
+            return ok(fp, propietarios) and ok(fc, cuotas_total)
+        return {"tercio": llega(1, 3), "mayoria": llega(1, 2, True), "tres_quintos": llega(3, 5),
+                "unanimidad": llega(1, 1), "simple": fp > p["contra"] and fc > c["contra"]}[clase]
+
+    if segunda_convocatoria:
+        if p["presentes"] < p["favor"] + p["contra"] or c["presentes"] < c["favor"] + c["contra"]:
+            raise ValueError("presentes_* (incluidos los representados) no pueden ser menos que los que votaron.")
+        exigida = "mayoría de los asistentes que represente más de la mitad de las cuotas presentes (art. 17.7)"
+        avisos.append("Segunda convocatoria: que los ausentes del art. 17.8 sumen también aquí lo discute la doctrina; "
+                      "no se suman.")
+    else:
+        exigida = {"tercio": "un tercio de los propietarios y un tercio de las cuotas",
+                   "mayoria": "mayoría del total de propietarios y de cuotas",
+                   "tres_quintos": "tres quintas partes del total de propietarios y de cuotas",
+                   "unanimidad": "unanimidad del total de propietarios y de cuotas",
+                   "simple": "mayoría simple de propietarios y de cuotas (más a favor que en contra)"}[clase]
+    con_presentes = cumple(p["favor"], c["favor"])
+    suman = cuentan_ausentes and not privativo and not segunda_convocatoria
+    con_ausentes = cumple(p["favor"] + p["ausentes"], c["favor"] + c["ausentes"]) if suman else con_presentes
+    if con_presentes:
+        resultado = "APROBADO con los votos de la junta"
+    elif con_ausentes:
+        resultado = ("APROBADO PROVISIONALMENTE: solo llega sumando a los ausentes; queda aprobado si ninguno manifiesta "
+                     "su discrepancia al secretario en 30 días naturales desde que se le notifique el acta (art. 17.8)")
+    else:
+        resultado = "NO APROBADO" + (" (ni sumando a los ausentes)" if suman else "")
+    if not cuentan_ausentes or privativo:
+        avisos.append("Aquí no se suman los ausentes: el coste no se puede repercutir a quien no votó a favor o la obra "
+                      "es para uso privativo (art. 17.8).")
+    if clase == "simple":
+        avisos.append("'Mayoría simple' (art. 17.2, eficiencia energética) se cuenta aquí como más votos a favor que en "
+                      "contra, en propietarios y en cuotas; su lectura no es pacífica. Solo vale si la cuota anual, "
+                      "descontadas las ayudas, no supera doce mensualidades ordinarias.")
+    if acuerdo == "mejoras_no_exigibles":
+        avisos.append("Si la cuota de instalación supera tres mensualidades ordinarias, el disidente no queda obligado "
+                      "(art. 17.4).")
+    if not con_presentes and acuerdo == "ordinario" and not segunda_convocatoria:
+        avisos.append("Si no se alcanza, en segunda convocatoria basta la mayoría de los asistentes (repite con "
+                      "segunda_convocatoria=True) y, si tampoco, cabe pedir al juez que resuelva en equidad en el mes "
+                      "siguiente (art. 17.7).")
+    return _con_normas({"acuerdo": acuerdo, "apartado": f"art. {apartado} LPH", "mayoria_exigida": exigida,
+                        "resultado_votacion": resultado,
+                        "votos": {"propietarios": f"{p['favor']} a favor de {propietarios}" + (
+                                      f" (+{p['ausentes']} ausentes)" if suman and p["ausentes"] else ""),
+                                  "cuotas": f"{_num(c['favor'])} a favor de {_num(cuotas_total)}" + (
+                                      f" (+{_num(c['ausentes'])} de ausentes)" if suman and c["ausentes"] else "")},
+                        "avisos": avisos + ["Cuenta los votos; no valora si el acuerdo encaja en ese apartado ni la "
+                                            "validez de la convocatoria, que decide el profesional."]}, [ficha])
+
+
 # ---------- Catálogo: una herramienta las sirve todas ----------
 # nombre -> (área, qué hace, función, va también en la light)
 CATALOGO = {
@@ -687,6 +935,12 @@ CATALOGO = {
     "embargo": ("laboral y procesal", "Parte embargable de un salario o pensión con el SMI del año.",
                 embargo_salario, False),
     "costas_limite": ("procesal", "Tope de las costas del art. 394.3 LEC (un tercio de la cuantía).", costas_limite, False),
+    "actualizacion_renta": ("civil y arrendamientos", "Actualización anual de la renta del alquiler (art. 18 LAU) con el "
+                            "IRAV del INE como índice o como tope.", actualizacion_renta, True),
+    "plazo_retracto": ("civil y arrendamientos", "Vencimiento del tanteo y el retracto del arrendatario (art. 25 LAU) y del "
+                       "retracto legal de comuneros y colindantes (art. 1524 CC).", plazo_retracto, True),
+    "mayoria_lph": ("civil y arrendamientos", "Si un acuerdo de la junta de propietarios alcanza la mayoría del art. 17 "
+                    "LPH (con los ausentes del 17.8 y la segunda convocatoria).", mayoria_lph, True),
 }
 
 
@@ -704,7 +958,7 @@ def calculadoras(area: str = "") -> dict:
         lista.append({"calculadora": nombre, "area": ar, "que": que,
                       "datos": {p.name: ("obligatorio" if p.default is inspect.Parameter.empty else f"opcional ({p.default!r})")
                                 for p in firma.parameters.values()},
-                      **({"nota": " ".join(fn.__doc__.split())[:300]} if fn.__doc__ else {})})
+                      **({"nota": " ".join(fn.__doc__.split())[:800]} if fn.__doc__ else {})})
     return {"calculadoras": lista, "uso": "calcular(calculadora, datos={...}) con los nombres de 'datos'.",
             "como_funcionan": "Antes de calcular, cada una lee en el BOE el texto vigente de los artículos de los que sale y "
                               "usa sus números: si la ley ha cambiado, calcula con lo nuevo y lo avisa; si no reconoce la "

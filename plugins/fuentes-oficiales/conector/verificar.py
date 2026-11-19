@@ -1,4 +1,4 @@
-# Fuentes oficiales (versión abierta) 0.3.1. Hecho por Jurium. Licencia MIT (LICENSE).
+# Fuentes oficiales (versión abierta) 0.3.2. Hecho por Jurium. Licencia MIT (LICENSE).
 """Verificación de las citas de un escrito: artículos y disposiciones de ley (contra el BOE consolidado), consultas
 de la DGT, resoluciones del TEAC, sentencias del TC, asuntos del TJUE y artículos de normas de la UE (contra su versión consolidada
 en CELLAR). Principio: nunca dar por erróneo ni por correcto lo que no se ha podido comprobar con seguridad. Si la ley de una cita no se identifica sin dudas, la cita va a "no comprobadas"."""
@@ -457,7 +457,10 @@ def _comprobar_articulo(ley: tuple[str, str], numero: str, frase: str, tramo: st
                       "de otra redacción, de otro artículo o una paráfrasis): compruébalo.") for c, ok in literales if not ok]
     if not BASICO:
         problemas += relaciones.avisos_tc(a["id"], a["titulo"], a["version_vigente_desde"])  # sentencias del TC sobre él
-    resultado = ("existe y está vigente", "a revisar", "error")[max((n for n, _ in problemas), default=0)]
+    if (rdl := relaciones.estado_decreto_ley(a["norma_de_esta_version"])) and rdl["convalidado"] is not True:
+        problemas.append((2 if rdl["convalidado"] is False else 1,
+                          f"La redacción vigente la dio el {rdl['norma']}, {rdl['estado']}."))
+    resultado =("existe y está vigente", "a revisar", "error")[max((n for n, _ in problemas), default=0)]
     return {**r, "resultado": resultado, "problemas": [t for _, t in problemas], "articulo": a["titulo"], "ley": a["id"],
             "vigente_desde": a["version_vigente_desde"], "redaccion_vigente_dada_por": a["norma_de_esta_version"],
             **({"entrecomillados": [{"texto": corto(c, 200), "literal": ok} for c, ok in literales]} if literales else {}),

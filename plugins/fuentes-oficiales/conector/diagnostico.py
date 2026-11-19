@@ -1,4 +1,4 @@
-# Fuentes oficiales (versión abierta) 0.3.1. Hecho por Jurium. Licencia MIT (LICENSE).
+# Fuentes oficiales (versión abierta) 0.3.2. Hecho por Jurium. Licencia MIT (LICENSE).
 """diagnostico: el chequeo de la instalación, en lenguaje llano, y el canario por fuente.
 
 Solo corre cuando se llama (nunca al arrancar la sesión). Dice qué está bien, qué falla y cuál es el siguiente paso.
@@ -15,6 +15,7 @@ from pathlib import Path
 
 import estado as _estado
 import perfil
+import red
 import rutas
 from red import MARCA, VERSION, FuenteError
 
@@ -83,7 +84,7 @@ def fuentes() -> list[dict]:
     salida = []
     for n, s in sondeo.items():
         if s["estado"] == "caída":
-            salida.append({"fuente": n, "estado": "sin_respuesta", "motivo": s.get("motivo", "")})
+            salida.append({**s, "estado": "sin_respuesta"})  # con su motivo y, si lo hay, el host interceptado
         elif n in pruebas:
             salida.append({"fuente": n, **resultado.get(n, {"estado": "a_revisar", "motivo": "el canario no terminó a tiempo"})})
         else:
@@ -162,6 +163,9 @@ def _siguiente(filas: list[dict], fuentes_: list[dict] | None) -> tuple[str, str
         return (f"Algo no está en su sitio: {', '.join(mal)}.",
                 f"Vuelve a copiar la carpeta del plugin, reinicia Claude Code y repite el diagnóstico ({_FAQ}).")
     if fuentes_ is not None:
+        interceptadas = [f for f in fuentes_ if f.get("certificado")]
+        if interceptadas:
+            return _interceptadas(interceptadas)
         rotas = [f for f in fuentes_ if f["estado"] == "formato_cambiado"]
         caidas = [f for f in fuentes_ if f["estado"] == "sin_respuesta"]
         dudosas = [f for f in fuentes_ if f["estado"] == "a_revisar"]
@@ -181,6 +185,21 @@ def _siguiente(filas: list[dict], fuentes_: list[dict] | None) -> tuple[str, str
     if avisos:
         return ("Todo funciona; hay un aviso.", f"{avisos[0]['que']}: {avisos[0]['detalle']}")
     return ("Todo en orden.", "Prueba con una de las preguntas de la skill fuentes-ayuda ('qué puedo preguntar').")
+
+
+def _interceptadas(fuentes_: list[dict]) -> tuple[str, str]:
+    """El certificado de esas fuentes no valida: un antivirus o cortafuegos analiza HTTPS y firma con uno suyo. Las
+    webs que solo confían en la FNMT lo rechazan (las demás lo aceptan porque Windows confía en él)."""
+    programa = red.quien_intercepta(fuentes_[0]["certificado"])
+    quien = programa or "un programa del equipo (casi siempre el antivirus, o el cortafuegos de la empresa)"
+    hosts = sorted(h for h, c in red.DOMINIOS.items() if c == "fnmt")
+    return (f"{', '.join(f['fuente'] for f in fuentes_)} no conectan porque {quien} se pone en medio de la conexión "
+            "segura y presenta un certificado suyo en lugar del oficial de la FNMT. El conector lo rechaza a propósito. "
+            "No es un fallo del conector ni de la web.",
+            f"En {programa or 'el antivirus'}, dentro de la protección web, busca «análisis HTTPS» o «excepciones» y "
+            f"añade estas direcciones: {', '.join(hosts)}. No desactives el análisis HTTPS entero. Es un ajuste de "
+            "seguridad del equipo: lo hace la persona (o su informático), no Claude, y no se cambia el conector para "
+            "que acepte ese certificado. Después, repite el diagnóstico.")
 
 
 def informe(herramientas: list[str], con_fuentes: bool = True) -> dict:

@@ -3,7 +3,7 @@ name: perfil-estilo
 description: Crea o actualiza el perfil de estilo de escritura del despacho (tono, tratamiento, estructura, fórmulas de saludo y despedida, cómo cita, longitud, palabras que usa y que evita) a partir de 3 a 5 escritos suyos, y lo guarda en local en estilo-despacho.md para que todos los escritos y revisiones lo sigan. Úsala cuando digan "aprende cómo escribimos", "que suene como nosotros", "perfil de estilo", "guarda nuestro estilo", o la primera vez que se pida redactar un escrito y no exista estilo-despacho.md.
 ---
 
-<!-- Fuentes oficiales (versión abierta) 0.3.1. Hecho por Jurium. Licencia MIT (LICENSE). -->
+<!-- Fuentes oficiales (versión abierta) 0.3.2. Hecho por Jurium. Licencia MIT (LICENSE). -->
 
 # Perfil de estilo del despacho (en local)
 

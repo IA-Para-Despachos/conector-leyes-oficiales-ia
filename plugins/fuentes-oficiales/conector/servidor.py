@@ -1,4 +1,4 @@
-# Fuentes oficiales (versión abierta) 0.3.1. Hecho por Jurium. Licencia MIT (LICENSE).
+# Fuentes oficiales (versión abierta) 0.3.2. Hecho por Jurium. Licencia MIT (LICENSE).
 """Conector de fuentes oficiales españolas (Jurium). Servidor MCP local por stdio, solo librería estándar.
 
 Arranque: python -I -B servidor.py (lo lanza Claude Code desde .mcp.json). Cada llamada corre en un proceso trabajador
@@ -67,9 +67,9 @@ CÓMO ELEGIR:
 - Artículo vigente: articulo_vigente (ley por sigla, nombre o número, una llamada; autonómicas consolidadas en el
   BOE también: 'DLeg 1/2010 de Madrid'; fecha= para la redacción de otro día; cambios: comparar_redacciones).
   Revisar citas de un borrador: verificar_escrito. Norma por palabras o número: buscar_ley; estructura: indice_ley;
-  qué la modificó, derogó o anuló el TC: relaciones_norma. Documento BOE/BORME por id: leer_boe (buscar_en=).
-- Cálculos (NUNCA de cabeza): calculadoras (catálogo: plazos, intereses, plazos de pago, recargos, prorrata, despido,
-  embargo, costas) -> calcular(calculadora, datos). Plazos de presentación de la AEAT: calendario_fiscal.
+  qué la modificó, derogó o anuló el TC, o si un RDL está convalidado: relaciones_norma. Documento BOE/BORME por id: leer_boe (buscar_en=).
+- Cálculos (NUNCA de cabeza): calculadoras (plazos, intereses, pago, recargos, prorrata, despido, embargo,
+  costas, renta del alquiler, retracto, mayorías LPH) -> calcular(calculadora, datos). Plazos de presentación de la AEAT: calendario_fiscal.
 - BOE de un día: sumario_boe; de un periodo (31 días): novedades_boe. Empresa en anuncios y tablones del BOE:
   buscar_anuncios_boe (NIF o nombre de sociedad). Registros y notarías: buscar_dgsjfp.
 - Sociedades: ficha_empresa (índice local; cargos=True, cargos vigentes); actos de un día y provincia: borme_actos.
@@ -112,7 +112,7 @@ CÓMO ELEGIR:
 - Artículo vigente: articulo_vigente (ley por sigla, nombre o número, una llamada; autonómicas consolidadas en el BOE
   también: 'DLeg 1/2010 de Madrid'; fecha= para la redacción de otro día; cambios: comparar_redacciones). Norma por
   palabras o número: buscar_ley; estructura: indice_ley; qué la modificó o derogó (también por artículo):
-  relaciones_norma. Documento BOE/BORME por id: leer_boe (buscar_en=). Plazos e intereses: calculadoras -> calcular.
+  relaciones_norma. Documento BOE/BORME por id: leer_boe (buscar_en=). Plazos, intereses, alquiler, retractos y mayorías LPH: calculadoras -> calcular.
 - Revisar las citas de un borrador: verificar_escrito, solo leyes del BOE y de la UE ("existe y está vigente"; no dice
   que la ley afirme lo que el escrito le atribuye). Doctrina y jurisprudencia no se comprueban: dilo.
 - BOE de un día: sumario_boe; de un periodo (31 días): novedades_boe. BORME de un día: sumario_borme y borme_actos.
@@ -237,8 +237,14 @@ def articulo_vigente(ley: str, articulo: str, max_caracteres: int = 30000, fecha
     ('daprimera'). El BOE consolida por artículos: con '56.2' o '52 c)' devuelve el artículo 56 o 52 entero,
     avisando ('1.902', con tres cifras, es el artículo 1902 del Código Civil). En leyes antiguas numeradas en letra,
     '17' encuentra 'Artículo diecisiete'. fecha (AAAA-MM-DD): la redacción que regía ese día, para hechos pasados
-    (qué cambió entre dos fechas: comparar_redacciones)."""
-    return boe.articulo(ley, articulo, max_caracteres, fecha)
+    (qué cambió entre dos fechas: comparar_redacciones). Si la redacción la dio un real decreto-ley, dice si el
+    Congreso lo convalidó."""
+    r = boe.articulo(ley, articulo, max_caracteres, fecha)
+    if (rdl := relaciones.estado_decreto_ley(r.get("norma_de_esta_version"))):
+        r["decreto_ley_de_esta_version"] = rdl["estado"]
+        if rdl["convalidado"] is not True:
+            r["avisos"].append(f"ATENCIÓN: esta redacción la dio el {rdl['norma']}, {rdl['estado']}.")
+    return r
 
 
 @mcp.tool()
@@ -251,7 +257,7 @@ def comparar_redacciones(ley: str, articulo: str, fecha_a: str, fecha_b: str = "
 @mcp.tool()
 def calculadoras(area: str = "") -> dict:
     """Catálogo de calculadoras del despacho (plazos, intereses, plazos de pago, recargos, prorrata del IVA, despido,
-    embargo, costas...) con los datos que pide cada una. Úsala antes de calcular algo; luego, calcular. Cada calculadora
+    embargo, costas, actualización de la renta del alquiler, tanteo y retracto, mayorías de propiedad horizontal...) con los datos que pide cada una. Úsala antes de calcular algo; luego, calcular. Cada calculadora
     lee en el BOE la normativa vigente de la que sale ANTES de calcular. area: tributario, laboral, procesal, civil..."""
     return calculos.calculadoras(area)
 
@@ -514,7 +520,8 @@ def relaciones_norma(ley: str, articulo: str = "", tipo: str = "todas", max_resu
     fiable, porque el BOE no da las relaciones por artículo y el filtro lee su texto) y no_dicen_a_que_articulo
     ('determinados preceptos': pueden afectarle; hasta 20). tipo: todas, modificaciones, derogaciones, desarrollo o
     jurisprudencia. Listas de la más reciente a la más antigua, hasta max_resultados (máx. 100); 'totales' dice
-    cuántas hay. Para leer una sentencia del TC: leer_tc; una norma: leer_boe."""
+    cuántas hay. Si la norma es un real decreto-ley, estado_decreto_ley dice si el Congreso lo convalidó, lo derogó o
+    está pendiente. Para leer una sentencia del TC: leer_tc; una norma: leer_boe."""
     return relaciones.relaciones_norma(ley, articulo, tipo, max_resultados)
 
 
