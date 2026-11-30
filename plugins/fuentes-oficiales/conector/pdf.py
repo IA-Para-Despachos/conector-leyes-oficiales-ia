@@ -1,4 +1,4 @@
-# Fuentes oficiales (versión abierta) 0.3.3. Hecho por Jurium. Licencia MIT (LICENSE).
+# Fuentes oficiales (versión abierta) 0.3.4. Hecho por Jurium. Licencia MIT (LICENSE).
 """Texto de un PDF de boletín oficial con la librería estándar (sin dependencias), con topes de memoria y tiempo.
 
 Lee lo que publican los boletines (BOE, autonómicos, BOP): flujos Flate, flujos de objetos, fuentes con ToUnicode o

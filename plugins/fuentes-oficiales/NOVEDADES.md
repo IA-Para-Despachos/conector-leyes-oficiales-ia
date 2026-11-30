@@ -1,5 +1,12 @@
 # Novedades del conector de fuentes oficiales
 
+## 0.3.4 · noviembre de 2026
+- **Renta del alquiler con el límite extraordinario del 2 %:** entre el 8-oct-2026 y el 31-dic-2027 la disposición final
+  sexta del RDL 29/2026 limita la actualización anual de la renta de vivienda: sin nuevo pacto entre las partes, como
+  mucho el 2 %, y ningún incremento si la renta supera el índice de precios de referencia (dato nuevo:
+  `supera_indice_referencia`). La calculadora lo lee en el BOE y lo aplica; antes daba solo el tope del IRAV, que este
+  año es mayor. Si calculaste alguna actualización desde el 8 de octubre, repítela.
+
 ## 0.3.3 · noviembre de 2026
 - **Menos roces con los antivirus de empresa (SentinelOne, CrowdStrike…):** el conector ya no lanza un proceso en cada
   mensaje (el recordatorio va solo en tu `CLAUDE.md`), Claude ya no descarga el paquete por su cuenta (lo bajas tú con

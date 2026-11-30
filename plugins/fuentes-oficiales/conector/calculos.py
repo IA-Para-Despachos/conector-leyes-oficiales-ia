@@ -1,4 +1,4 @@
-# Fuentes oficiales (versión abierta) 0.3.3. Hecho por Jurium. Licencia MIT (LICENSE).
+# Fuentes oficiales (versión abierta) 0.3.4. Hecho por Jurium. Licencia MIT (LICENSE).
 """Calculadoras del despacho (plazos, intereses, recargos, plazos de pago, despido, embargo, prorrata del IVA, costas).
 Antes de calcular, cada una lee en el BOE los artículos de los que sale y usa los números de su texto vigente (motor
 'norma'); lo que cambia cada año (festivos, SMI, tipos de interés) también se lee del BOE. Un catálogo y una sola
@@ -710,13 +710,52 @@ def irav(fecha: date, mes_indice: str = "") -> tuple[float, str, list[str]]:
     return serie[(a, m)], f"{a}-{m:02d}", avisos
 
 
+# Límite extraordinario de la DF 6.ª del RDL 29/2026: anualidades cumplidas entre su entrada en vigor y el 31-dic-2027.
+_LIMITE_RENTA = ("BOE-A-2026-20823", date(2026, 10, 8), date(2027, 12, 31))
+
+
+def _limite_extraordinario(f: date) -> tuple[float, dict] | None:
+    """Tope (porcentaje) y ficha de la DF 6.ª del RDL 29/2026 si la actualización cae en su periodo; None si no.
+    El tope se lee del BOE; si no se puede leer, se aplica el conocido (2 %) y la ficha sale como no fiable."""
+    ident, desde, hasta = _LIMITE_RENTA
+    if not desde <= f <= hasta:
+        return None
+    cita = "DF 6.ª del RDL 29/2026 (límite extraordinario de la actualización)"
+    try:
+        clave = ("BOE", ident)
+        if clave not in _LEIDOS or time.monotonic() - _LEIDOS[clave][0] >= 6 * 3600:
+            _LEIDOS[clave] = (time.monotonic(), boe.leer_boe(ident, buscar_en="nuevo pacto entre las partes"))
+        doc = _LEIDOS[clave][1]
+        llano = _llano_cifras(" ".join(p.get("texto", "") for p in doc.get("pasajes", [])))
+        m = re.search(r"en ausencia de este nuevo pacto entre las partes, el incremento de la renta a aplicar no podra ser "
+                      r"superior al ([0-9]+(?:[.,][0-9]+)?) (?:por 100|%)", llano)
+        motivo = None if m else "no reconozco el límite en el texto publicado"
+    except (FuenteError, ValueError) as e:
+        motivo = f"no se pudo leer en el BOE ahora ({str(e)[:90]})"
+    if motivo:
+        return 2.0, {"cita": cita, "estado": f"{motivo}: se aplica el 2 % conocido; compruébalo", "fiable": False}
+    from relaciones import estado_decreto_ley
+    rdl = estado_decreto_ley(ident)
+    ficha = {"cita": cita, "fuente": doc["fuente"], "comprobado": date.today().isoformat(),
+             "estado": "comprobado en el texto publicado", "fiable": True,
+             **({"decreto_ley": rdl["estado"]} if rdl else {})}
+    if rdl and rdl["convalidado"] is not True:
+        ficha["atencion"] = [f"el límite lo dio el {rdl['norma']}, {rdl['estado']}"]
+    return float(m.group(1).replace(",", ".")), ficha
+
+
 def actualizacion_renta(pacto: str, renta: float = 0.0, fecha_actualizacion: str = "", uso: str = "vivienda",
-                        porcentaje_pactado: float = 0.0, mes_indice: str = "") -> dict:
+                        porcentaje_pactado: float = 0.0, mes_indice: str = "",
+                        supera_indice_referencia: bool = False) -> dict:
     """pacto (lo que dice el contrato): ninguno (sin cláusula), sin_indice (cláusula sin índice: IRAV) o porcentaje (el
     índice pactado, p. ej. el IPC, en porcentaje_pactado). renta: la mensual (sin ella, solo el porcentaje).
-    fecha_actualizacion: sin ella, hoy. uso: vivienda (art. 18 LAU) u otro (local: lo pactado). mes_indice: 'AAAA-MM'."""
+    fecha_actualizacion: sin ella, hoy. uso: vivienda (art. 18 LAU) u otro (local: lo pactado). mes_indice: 'AAAA-MM'.
+    supera_indice_referencia: true si la renta supera el límite del sistema de índices de precios de referencia (entre
+    el 8-oct-2026 y el 31-dic-2027 no procede ningún incremento, DF 6.ª RDL 29/2026)."""
     if renta < 0:
         raise ValueError("renta: la mensual vigente (o nada, para obtener solo el porcentaje).")
+    if not isinstance(supera_indice_referencia, bool):
+        raise ValueError("supera_indice_referencia: true o false (sin comillas).")
     uso = _sin_acentos(uso.strip().lower())
     pacto = _sin_acentos(pacto.strip().lower()).replace(" ", "_")
     if pacto not in ("ninguno", "sin_indice", "porcentaje"):
@@ -752,6 +791,24 @@ def actualizacion_renta(pacto: str, renta: float = 0.0, fecha_actualizacion: str
             pct = min(porcentaje_pactado, tope)
             calculo = [f"índice pactado {_num(porcentaje_pactado)} %, con el tope del IRAV de {mes} ({_num(tope)} %): "
                        f"{_num(pct)} %"]
+        if (extra := _limite_extraordinario(f)):
+            limite, ficha_extra = extra
+            fichas.append(ficha_extra)
+            if supera_indice_referencia:
+                pct = 0.0
+                calculo.append("la renta supera el límite del sistema de índices de precios de referencia: no procede "
+                               "incremento alguno (DF 6.ª.a RDL 29/2026)")
+            elif pct > limite:
+                pct = limite
+                calculo.append(f"límite extraordinario: sin nuevo pacto entre las partes, no más del {_num(limite)} % "
+                               "(DF 6.ª.b RDL 29/2026): " + f"{_num(pct)} %")
+            avisos.append("Entre el 8-oct-2026 y el 31-dic-2027 rige el límite extraordinario de la DF 6.ª del RDL 29/2026: "
+                          "si la renta supera el índice de precios de referencia, no hay incremento (indica "
+                          "supera_indice_referencia=true); si no, el que pacten de nuevo las partes y, sin nuevo pacto, "
+                          f"no más del {_num(limite)} %.")
+        elif supera_indice_referencia:
+            avisos.append("supera_indice_referencia no se aplica en esta fecha: el límite extraordinario de la DF 6.ª del "
+                          "RDL 29/2026 solo rige entre el 8-oct-2026 y el 31-dic-2027.")
         avisos.append("Para contratos anteriores a la redacción vigente del art. 18 LAU, mira su régimen transitorio.")
     nueva = round(renta * (1 + pct / 100), 2)
     r = {"porcentaje_aplicado": round(pct, 4), "calculo": calculo,
