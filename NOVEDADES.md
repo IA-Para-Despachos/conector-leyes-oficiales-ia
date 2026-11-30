@@ -1,5 +1,12 @@
 # Novedades del conector de fuentes oficiales
 
+## 0.3.3 · noviembre de 2026
+- **Menos roces con los antivirus de empresa (SentinelOne, CrowdStrike…):** el conector ya no lanza un proceso en cada
+  mensaje (el recordatorio va solo en tu `CLAUDE.md`), Claude ya no descarga el paquete por su cuenta (lo bajas tú con
+  el navegador) y la instalación empieza preguntando por el antivirus, con el mensaje para tu informático. Si ya tenías
+  el conector, al actualizar desaparece la carpeta `hooks`: es lo esperado.
+- **`FAQ.md`:** qué hacer si el antivirus de empresa bloquea Claude.
+
 ## 0.3.2 · noviembre de 2026
 - **Antivirus que analizan HTTPS (Avast, AVG, ESET, Kaspersky…):** si se ponen en medio de la conexión, algunas fuentes
   (subvenciones, ICAC) fallaban como si la web estuviera caída. Ahora el conector lo reconoce, no reintenta

@@ -1,11 +1,18 @@
-# Instalar Fuentes oficiales (versión abierta) · versión 0.3.2
+# Instalar Fuentes oficiales (versión abierta) · versión 0.3.3
 
 Se instala con un solo texto que pegas en Claude Code. No escribes nada técnico: Claude hace el trabajo y te pide, una
 sola vez, cerrar y abrir Claude Code. Dura unos 5 minutos.
 
+## Antes de nada: ¿tu despacho tiene antivirus de empresa?
+Si un informático gestiona en tu equipo un antivirus de empresa (SentinelOne, CrowdStrike, Microsoft Defender for
+Endpoint, Sophos…), avísale **antes** de instalar. Claude Code ejecuta comandos y scripts en tu equipo (para instalar
+esto y también para trabajar con tus documentos de Word), y estos antivirus a veces lo toman por un virus: lo bloquean
+y Claude deja de abrir. Claude te dará el mensaje para tu informático en el primer paso; está también en `FAQ.md`.
+
 ## Qué tienes que hacer
 1. Abre **Claude Code** (la app de escritorio, pestaña Code; o el terminal). Vale cualquier carpeta de trabajo.
-2. Arrastra a la conversación la carpeta que has recibido (o el `.zip`), o escribe su ruta.
+2. Arrastra a la conversación la carpeta que has recibido (o el `.zip`), o escribe su ruta. Si te han pasado un
+   enlace de GitHub, baja tú el `.zip` con el navegador (Claude te dirá cómo) y arrástralo.
 3. Copia el texto de abajo (de «Pega desde aquí» a «hasta aquí»), pégalo y pulsa Intro.
 4. Cuando Claude te pida reiniciar, cierra Claude Code, ábrelo y **pega el mismo texto otra vez**: sigue por donde se quedó.
 
@@ -21,7 +28,7 @@ sola vez, cerrar y abrir Claude Code. Dura unos 5 minutos.
 
 --- Pega desde aquí ---
 
-Instala en mi Claude Code el conector «fuentes-oficiales» (Fuentes oficiales de Jurium (versión abierta), versión 0.3.2). El paquete
+Instala en mi Claude Code el conector «fuentes-oficiales» (Fuentes oficiales de Jurium (versión abierta), versión 0.3.3). El paquete
 está en: https://github.com/IA-Para-Despachos/conector-leyes-oficiales-ia. Hazlo tú con tus herramientas, paso a paso y sin pedirme que escriba nada técnico. Háblame en español
 sencillo. Si algo falla, para y explícame qué hace falta.
 
@@ -35,6 +42,15 @@ fuentes; sin datos personales de clientes (el conector rechaza DNI y NIE, pero n
 pasa el texto por Claude, así que pego solo el fragmento con las citas y con huecos («[cliente]»); lo que devuelve es
 informativo y lo revisa siempre una persona. Después sigue.
 
+0. **Antivirus de empresa.** Pregúntame si en mi despacho un informático gestiona un antivirus de empresa (SentinelOne,
+   CrowdStrike, Microsoft Defender for Endpoint, Sophos…). Si digo que no, sigue. Si digo que sí o que no lo sé, dame
+   este mensaje, listo para copiar, para que se lo pase a mi informático, y para hasta que te diga que está hecho (si no
+   lo sé y decido seguir, sigue): «Voy a usar Claude Code, la app de escritorio de Anthropic, con un conector de código
+   abierto en Python que consulta webs oficiales (BOE, Catastro…). Claude Code ejecuta comandos (PowerShell, Python) y
+   genera scripts para trabajar con documentos de Office, y algunos antivirus de comportamiento lo toman por una amenaza
+   y ponen claude.exe en cuarentena. ¿Podéis añadir una exclusión para Claude por firmante (Anthropic, PBC), no por ruta,
+   que cambia con cada actualización, y para la carpeta %USERPROFILE%\.claude\skills\fuentes-oficiales?»
+
 1. **Python.** Ejecuta `python --version` (en Mac, `python3 --version`). Hace falta la 3.11 o posterior. Si el comando no
    existe, abre la Microsoft Store (en Windows, `python` sin instalar es un atajo a la tienda, no Python) o da una versión
    menor, no instales nada. Dime: «Necesitas Python 3.11 o posterior. Bájalo de https://www.python.org/downloads/ y, en
@@ -44,16 +60,20 @@ informativo y lo revisa siempre una persona. Después sigue.
 
 2. **Colocar el plugin.** En https://github.com/IA-Para-Despachos/conector-leyes-oficiales-ia está la carpeta `plugins/fuentes-oficiales` (con `.claude-plugin/plugin.json` dentro).
    Si es un `.zip`, descomprímelo en una carpeta temporal nueva (en Windows, `Expand-Archive`; en Mac, `unzip`). Si es la
-   dirección de un repositorio (https://...), descárgalo en una carpeta temporal nueva (`git clone` si hay git; si no, su
-   zip). Si es una carpeta, úsala tal cual. Copia `plugins/fuentes-oficiales` entera a la carpeta `.claude/skills/fuentes-oficiales` de mi
+   dirección de un repositorio (https://...), **no lo descargues tú** (ni `git clone` ni el zip: los antivirus de empresa
+   desconfían de un programa que baja código y lo ejecuta): si ya he arrastrado el `.zip` a esta conversación, usa ese;
+   si no, dime que lo baje yo con mi navegador desde
+   este enlace: https://github.com/IA-Para-Despachos/conector-leyes-oficiales-ia/archive/refs/heads/main.zip
+   y que lo arrastre a esta conversación; para hasta que lo haga y sigue con ese `.zip` (el de GitHub mete todo en una
+   primera carpeta: busca `plugins/fuentes-oficiales` dentro). Si es una carpeta, úsala tal cual. Copia `plugins/fuentes-oficiales` entera a la carpeta `.claude/skills/fuentes-oficiales` de mi
    usuario (Windows: `%USERPROFILE%\.claude\skills\fuentes-oficiales`; Mac: `~/.claude/skills/fuentes-oficiales`); crea `.claude/skills`
    si no existe. Si ya hay una carpeta con ese nombre, es una versión anterior: dime cuál era (su plugin.json) y sustitúyela
    entera, sin mezclar archivos (mis datos están fuera de ella y se conservan). Comprueba que existen
    `.claude-plugin/plugin.json` y `conector/servidor.py` en el destino. Si la ruta de mi usuario está dentro de OneDrive
    u otra nube, avísame (lee FAQ.md, en esa carpeta).
 
-3. **Comando de Python.** Abre `.mcp.json` y `hooks/hooks.json` de la copia: el campo `command` debe ser el comando que
-   funcionó en el paso 1. Si no coincide, cámbialo en los dos.
+3. **Comando de Python.** Abre `.mcp.json` de la copia: el campo `command` debe ser el comando que funcionó en el
+   paso 1. Si no coincide, cámbialo.
 
 4. **Reiniciar.** Pídeme cerrar Claude Code del todo y abrirlo, y que al volver pegue este mismo texto otra vez. Detén
    aquí el trabajo hasta entonces.

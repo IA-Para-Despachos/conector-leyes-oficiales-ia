@@ -1,4 +1,4 @@
-# Fuentes oficiales (versión abierta) 0.3.2. Hecho por Jurium. Licencia MIT (LICENSE).
+# Fuentes oficiales (versión abierta) 0.3.3. Hecho por Jurium. Licencia MIT (LICENSE).
 """Calculadoras del despacho (plazos, intereses, recargos, plazos de pago, despido, embargo, prorrata del IVA, costas).
 Antes de calcular, cada una lee en el BOE los artículos de los que sale y usa los números de su texto vigente (motor
 'norma'); lo que cambia cada año (festivos, SMI, tipos de interés) también se lee del BOE. Un catálogo y una sola

@@ -1,4 +1,4 @@
-# Fuentes oficiales (versión abierta) 0.3.2. Hecho por Jurium. Licencia MIT (LICENSE).
+# Fuentes oficiales (versión abierta) 0.3.3. Hecho por Jurium. Licencia MIT (LICENSE).
 """Conector de fuentes oficiales españolas (Jurium). Servidor MCP local por stdio, solo librería estándar.
 
 Arranque: python -I -B servidor.py (lo lanza Claude Code desde .mcp.json). Cada llamada corre en un proceso trabajador

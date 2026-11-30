@@ -64,9 +64,13 @@ Importante: que una cita exista no significa que **diga lo que el escrito afirma
 > Necesitas **Claude Code** (la app de escritorio, pestaña Code, o el terminal) y **Python 3.11 o posterior**.
 > Dura unos 5 minutos. No escribes nada técnico: lo hace Claude.
 
+> **¿Tu despacho tiene antivirus de empresa** (SentinelOne, CrowdStrike, Microsoft Defender for Endpoint, Sophos…)?
+> Avisa a tu informático **antes** de instalar: estos antivirus a veces toman a Claude Code por un virus y lo bloquean.
+> El mensaje para tu informático está en [`FAQ.md`](FAQ.md), y Claude te lo da en el primer paso.
+
 | Paso | Qué haces |
 |:-:|---|
-| **1** | Abre **Claude Code**. Vale cualquier carpeta de trabajo. |
+| **1** | Descarga este repositorio con el navegador (botón verde **«Code» > «Download ZIP»**), abre **Claude Code** y arrastra el `.zip` a la conversación. |
 | **2** | Abre [`INSTALAR.md`](INSTALAR.md) y copia el texto que va entre **«Pega desde aquí»** y **«hasta aquí»**. |
 | **3** | Pégalo en Claude Code y pulsa Intro. Claude comprueba Python, copia el plugin y te avisa de la privacidad. |
 | **4** | Cuando te lo pida, **cierra Claude Code, ábrelo y pega el mismo texto otra vez**. Seguirá por donde se quedó y terminará con una primera consulta de prueba. |
